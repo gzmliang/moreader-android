@@ -32,9 +32,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.moyue.app.data.BookRepository
+import com.moyue.app.data.models.HighlightPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+/**
+ * 一条待渲染的用户高亮（含颜色）。
+ * 历史用 Triple 只传位置，导致全部高亮只能画成同一种黄色；改为带 color 后支持多色标记。
+ */
+data class HighlightSpan(
+    val paragraphIndex: Int,
+    val startOffset: Int,
+    val endOffset: Int,
+    val color: Int = HighlightPalette.default.argb,
+)
 
 /**
  * WebView-based EPUB chapter renderer with page-tap support.
@@ -77,11 +89,13 @@ fun EpubWebView(
     scrollToNavEntry: com.moyue.app.ui.NavHistoryEntry? = null,
     onNavEntryRestored: (() -> Unit)? = null,
     onShowFootnote: ((String, String, Int, Int) -> Unit)? = null,
-    highlightsToRender: List<Triple<Int, Int, Int>> = emptyList(),  // (startParagraph, startOffset, endOffset)
+    highlightsToRender: List<HighlightSpan> = emptyList(),
     highlightToRemove: Pair<Int, Int>? = null,  // (startOffset, endOffset)
     onPrevChapter: (() -> Unit)? = null,
     onNextChapter: (() -> Unit)? = null,
     isEinkMode: Boolean = false,
+    /** 当前是否暗黑主题：决定高亮用半透明深色版（否则浅黄底 + 浅灰字会看不清） */
+    isDarkTheme: Boolean = false,
     pageAnimationMode: String = "smooth", // "smooth" or "instant"
     clearSelectionTrigger: Long = 0L,
     pageScrollTrigger: Long = 0L, // Positive: pageDown, Negative: pageUp
@@ -355,7 +369,7 @@ fun EpubWebView(
     }
 
     // Render user highlights in WebView — clear all then re-render on every change
-    LaunchedEffect(highlightsToRender) {
+    LaunchedEffect(highlightsToRender, isDarkTheme, isEinkMode) {
         webView?.evaluateJavascript(
             """(function(){
                 document.querySelectorAll('span.user-highlight').forEach(function(span){
@@ -367,18 +381,24 @@ fun EpubWebView(
             })()""", null
         )
         kotlinx.coroutines.delay(100)
-        
+
         if (highlightsToRender.isNotEmpty()) {
-            val hlArray = highlightsToRender.joinToString(",", "[", "]") { "[${it.first},${it.second},${it.third}]" }
+            // 按当前主题预先把每种颜色算成实际 CSS，再逐条下发（避免 JS 侧重复判断）
+            val borderCss = if (HighlightPalette.needsBorder(isEinkMode))
+                "box-shadow:0 0 0 1px rgba(0,0,0,0.45) inset!important;" else ""
+            val items = highlightsToRender.joinToString(",") { h ->
+                val bg = HighlightPalette.cssBackground(h.color, isDarkTheme, isEinkMode)
+                "[${h.paragraphIndex},${h.startOffset},${h.endOffset},'$bg']"
+            }
             webView?.evaluateJavascript(
                 """(function(){
                     var s=document.getElementById('_uh');
                     if(!s){s=document.createElement('style');s.id='_uh';document.head.appendChild(s);}
-                    s.textContent='span.user-highlight{background:#FFE082!important;color:inherit!important;border-radius:2px!important;padding:0 2px!important}';
-                    var highlights=$hlArray;
+                    s.textContent='span.user-highlight{color:inherit!important;border-radius:2px!important;padding:0 2px!important;$borderCss}';
+                    var highlights=[$items];
                     for(var i=0;i<highlights.length;i++){
                         var h=highlights[i];
-                        if(window.applyHighlight)window.applyHighlight(h[0],h[1],h[2],'#FFE082');
+                        if(window.applyHighlight)window.applyHighlight(h[0],h[1],h[2],h[3]);
                     }
                 })()""", null
             )
@@ -422,7 +442,7 @@ fun EpubWebView(
                     .tts-hl ruby, .tts-hl rt, .tts-hl rb, .tts-hl rp{background-color:transparent!important}
                     .tts-sentence-hl{background-color:rgba(34,197,94,0.30)!important;border-radius:2px!important;padding:1px 2px!important;-webkit-box-decoration-break:clone!important;box-decoration-break:clone!important}
                     .tts-sentence-hl ruby, .tts-sentence-hl rt, .tts-sentence-hl rb, .tts-sentence-hl rp{background-color:transparent!important}
-                    .user-highlight{background-color:rgba(255,255,0,0.35)!important;border-radius:2px!important}
+                    .user-highlight{background-color:${HighlightPalette.cssBackground(HighlightPalette.default.argb, isDarkTheme, isEinkMode)}!important;color:inherit!important;border-radius:2px!important;padding:0 2px!important;${if (HighlightPalette.needsBorder(isEinkMode)) "box-shadow:0 0 0 1px rgba(0,0,0,0.45) inset!important;" else ""}}
                     ::-webkit-scrollbar{width:0!important;height:0!important}
                     </style>"""
                 
@@ -477,7 +497,7 @@ fun EpubWebView(
                 '.tts-hl ruby, .tts-hl rt, .tts-hl rb, .tts-hl rp{background-color:transparent!important}'+
                 '.tts-sentence-hl{background-color:rgba(34,197,94,0.30)!important;border-radius:2px!important;padding:1px 2px!important;-webkit-box-decoration-break:clone!important;box-decoration-break:clone!important}'+
                 '.tts-sentence-hl ruby, .tts-sentence-hl rt, .tts-sentence-hl rb, .tts-sentence-hl rp{background-color:transparent!important}'+
-                '.user-highlight{background-color:rgba(255,255,0,0.35)!important;border-radius:2px!important}'+
+                '.user-highlight{background-color:${HighlightPalette.cssBackground(HighlightPalette.default.argb, isDarkTheme, isEinkMode)}!important;color:inherit!important;border-radius:2px!important;padding:0 2px!important;${if (HighlightPalette.needsBorder(isEinkMode)) "box-shadow:0 0 0 1px rgba(0,0,0,0.45) inset!important;" else ""}}'+
                 '::-webkit-scrollbar{width:0!important;height:0!important}';
             })()"""
             

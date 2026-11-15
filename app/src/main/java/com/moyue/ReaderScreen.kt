@@ -487,11 +487,19 @@ fun ReaderScreen(
                     scrollToNavEntry = state.scrollToNavEntry,
                     onNavEntryRestored = { viewModel.clearScrollToNavEntry() },
                     onShowFootnote = { text, href, para, sy -> viewModel.showFootnotePreview(text, href, para, sy) },
-                    highlightsToRender = highlights.map { Triple(it.startParagraph, it.startOffset, it.endOffset) },
+                    highlightsToRender = highlights.map {
+                        com.moyue.app.reader.HighlightSpan(
+                            paragraphIndex = it.startParagraph,
+                            startOffset = it.startOffset,
+                            endOffset = it.endOffset,
+                            color = it.color,
+                        )
+                    },
                     highlightToRemove = state.highlightToRemove?.let { Pair(it.startOffset, it.endOffset) },
                     onPrevChapter = { viewModel.prevChapter() },
                     onNextChapter = { viewModel.nextChapter() },
                     isEinkMode = state.isEinkMode,
+                    isDarkTheme = state.theme.isDark,
                     pageAnimationMode = state.pageAnimationMode,
                     clearSelectionTrigger = state.clearSelectionTrigger,
                     pageScrollTrigger = state.pageScrollTrigger,
@@ -1360,22 +1368,42 @@ fun ReaderScreen(
                                         Text(androidx.compose.ui.res.stringResource(com.moyue.app.R.string.translate_free), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
 
-                                    // 4. 高亮（有则取消、无则添加）
-                                    TextButton(
-                                        onClick = {
-                                            viewModel.dismissSelectionMenu()
-                                            if (existingHighlight != null) viewModel.removeHighlight(existingHighlight) else viewModel.addHighlight()
-                                        },
-                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFE6A800)),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    ) {
-                                        Text(
-                                            androidx.compose.ui.res.stringResource(
-                                                if (existingHighlight != null) com.moyue.app.R.string.highlight_remove
-                                                else com.moyue.app.R.string.highlight_add
-                                            ),
-                                            fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1
-                                        )
+                                    // 4. 高亮（多色）：已有则取消；没有则点色点直接添加对应颜色
+                                    if (existingHighlight != null) {
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.dismissSelectionMenu()
+                                                viewModel.removeHighlight(existingHighlight)
+                                            },
+                                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFE6A800)),
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        ) {
+                                            Text(
+                                                androidx.compose.ui.res.stringResource(com.moyue.app.R.string.highlight_remove),
+                                                fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1
+                                            )
+                                        }
+                                    } else {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            com.moyue.app.data.models.HighlightPalette.all.forEach { swatch ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 3.dp)
+                                                        .size(20.dp)
+                                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                                        .background(Color(swatch.argb))
+                                                        .border(
+                                                            1.dp,
+                                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                                            androidx.compose.foundation.shape.CircleShape
+                                                        )
+                                                        .clickable {
+                                                            viewModel.dismissSelectionMenu()
+                                                            viewModel.addHighlight(swatch.argb)
+                                                        }
+                                                )
+                                            }
+                                        }
                                     }
 
                                     // 5. 生词本

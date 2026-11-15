@@ -2602,7 +2602,7 @@ class ReaderViewModel(
     private val _highlights = MutableStateFlow<List<Highlight>>(emptyList())
     val loadedHighlights: StateFlow<List<Highlight>> = _highlights.asStateFlow()
 
-    fun addHighlight() {
+    fun addHighlight(colorArgb: Int = com.moyue.app.data.models.HighlightPalette.default.argb) {
         val s = _uiState.value
         val book = s.book ?: return
         val info = s.selectionInfo ?: return
@@ -2620,7 +2620,7 @@ class ReaderViewModel(
                 endParagraph = endPara,
                 endOffset = endOff,
                 text = info.text,
-                color = 0xFFFFFF00.toInt(),
+                color = colorArgb,
                 createdAt = System.currentTimeMillis()
             )
             val newId = repository.addHighlight(highlight)
