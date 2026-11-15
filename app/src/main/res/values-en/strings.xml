@@ -483,6 +483,7 @@ Just change the Base URL and API Key</string>
     <string name="sync_book_from_cloud">Sync from cloud</string>
     <string name="sync_push_all_metadata">Back up all notes to cloud</string>
     <string name="sync_meta_pull_nothing">No new notes in cloud for \"%1$s\"</string>
+    <string name="sync_not_configured">Cloud not configured yet. Please set up WebDAV (AList / Jianguo Cloud / Synology) in Cloud Sync Settings.</string>
     <string name="sync_upload_fail">Upload failed: %1$s</string>
     <string name="sync_download_fail">Download failed: %1$s</string>
     <string name="sync_fail">Sync failed: %1$s</string>
@@ -794,7 +795,7 @@ Just change the Base URL and API Key</string>
     <string name="webdav_download_failed_fmt">Download failed: %1$s</string>
     <string name="webdav_disconnect_btn">Disconnect WebDAV</string>
     <string name="sync_settings_title">Cloud Sync &amp; Upload Settings</string>
-    <string name="sync_default_upload_target">Default Book Upload Target</string>
+    <string name="sync_default_upload_target">Cloud Drive Type</string>
     <string name="sync_target_moyue">InkRead Cloud (Sync Progress)</string>
     <string name="sync_target_webdav">WebDAV Cloud (Full Books &amp; Bookmarks)</string>
     <string name="sync_webdav_dir_root">Current Dir: Root (Change in WebDAV browser)</string>
@@ -819,9 +820,16 @@ Just change the Base URL and API Key</string>
     <string name="sync_webdav_upload_fail">WebDAV upload failed: %1$s</string>
     <string name="sync_upload_single_cloud_default">Upload to Cloud (Default Target)</string>
     <string name="sync_upload_single_webdav">Upload to WebDAV (With Bookmarks)</string>
-    <string name="sync_help_guide_title">InkRead Cloud &amp; WebDAV Guide</string>
-    <string name="sync_help_section1_title">1. Roles of Two Cloud Targets</string>
-    <string name="sync_help_section1_body">1. InkRead Cloud (Default): Used for real-time syncing of reading progress, bookmarks, and highlights across devices.\n2. WebDAV Cloud: Ideal as a large ebook repository, supporting Baidu Netdisk, Quark, Aliyun Drive, Nutstore, Synology NAS, etc.</string>
+    <string name="sync_help_guide_title">Cloud Sync Guide</string>
+    <string name="sync_help_section1_title">1. About Cloud Sync</string>
+    <string name="sync_help_section1_body">InkRead uses WebDAV cloud drives as the single unified cloud target — one setup covers everything:
+• Book files (EPUB / PDF)
+• Reading progress
+• Bookmarks
+• Highlights and notes
+
+Supported: AList, Nutstore (Jianguo Cloud), Synology NAS, InfiniCloud and any standard WebDAV service.
+With the same account and the same cloud drive, your notes follow you across devices and reinstalls.</string>
     <string name="sync_help_section2_title">2. What is AList? How to connect?</string>
     <string name="sync_help_section2_body">AList is a powerful open-source file list program supporting multiple storage providers (alist.nn.ci).\n\nIt mounts your Baidu Netdisk, Aliyun Drive, Quark, etc. and provides a standard WebDAV endpoint.\n\n• Format: enter \"http://server_ip:port/dav\" (with /dav) with your credentials.\n• Documentation: https://alist.nn.ci</string>
     <string name="sync_help_section3_title">3. Bookmarks &amp; Highlights Guarantee</string>

@@ -404,9 +404,12 @@ fun LibraryScreen(
                                         },
                                         onClick = {
                                             showMoreMenu = false
-                                            val sc = com.moyue.app.sync.SyncClient(context)
-                                            viewModel.pushAllMetadataToCloud(context, sc) { _, msg ->
-                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                            val wd = com.moyue.app.sync.WebDavClient(context)
+                                            val ui = android.os.Handler(android.os.Looper.getMainLooper())
+                                            viewModel.pushAllMetadataToCloud(context, wd) { _, msg ->
+                                                ui.post {
+                                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                                }
                                             }
                                         }
                                     )
@@ -539,9 +542,7 @@ fun LibraryScreen(
                             modifier = Modifier.size(18.dp))
                     }
                     if (showSyncSettings) {
-                        val syncClientForSync = remember { SyncClient(context) }
                         SyncSettingsDialog(
-                            syncClient = syncClientForSync,
                             onDismiss = { showSyncSettings = false },
                             onUpload = { onResult ->
                                 if (webDavClient.isConfigured()) {
@@ -674,13 +675,9 @@ fun LibraryScreen(
             com.moyue.ui.components.DonateDialog(onDismiss = { showDonateDialog = false })
         }
 
-        // Load cloud books when logged in
+        // 云端统一走网盘（WebDAV）：自建云已下线，不再加载自建云书库
         val syncClient = remember { SyncClient(context) }
-        LaunchedEffect(syncClient.isLoggedIn()) {
-            if (syncClient.isLoggedIn()) {
-                viewModel.loadCloudBooks(syncClient)
-            }
-        }
+        val webDavClientForSync = remember { WebDavClient(context) }
 
         if (books.isEmpty() && mergedItems.isEmpty()) {
             // Empty state
@@ -804,13 +801,45 @@ fun LibraryScreen(
                                 }
                             },
                             onSyncToCloud = {
-                                viewModel.syncBookToCloud(context, syncClient, book.id) { _, msg ->
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                val ui = android.os.Handler(android.os.Looper.getMainLooper())
+                                try {
+                                    viewModel.syncBookToCloud(context, webDavClientForSync, book.id) { ok, msg ->
+                                        android.util.Log.i("Sync", "syncBookToCloud result ok=$ok msg=$msg")
+                                        ui.post {
+                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                } catch (e: Throwable) {
+                                    android.util.Log.e("Sync", "syncBookToCloud 调用抛异常", e)
+                                    ui.post {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.getString(com.moyue.app.R.string.sync_fail,
+                                                e.message ?: e.javaClass.simpleName),
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                                 }
                             },
                             onSyncFromCloud = {
-                                viewModel.syncBookFromCloud(context, syncClient, book.id) { _, msg ->
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                val ui = android.os.Handler(android.os.Looper.getMainLooper())
+                                try {
+                                    viewModel.syncBookFromCloud(context, webDavClientForSync, book.id) { ok, msg ->
+                                        android.util.Log.i("Sync", "syncBookFromCloud result ok=$ok msg=$msg")
+                                        ui.post {
+                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                } catch (e: Throwable) {
+                                    android.util.Log.e("Sync", "syncBookFromCloud 调用抛异常", e)
+                                    ui.post {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            context.getString(com.moyue.app.R.string.sync_fail,
+                                                e.message ?: e.javaClass.simpleName),
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                                 }
                             },
                         )

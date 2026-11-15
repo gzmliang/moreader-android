@@ -461,6 +461,267 @@ class WebDavClient(private val context: Context) {
     /**
      * 将电子书及所有元数据（书签、高亮、进度）打包上传至 WebDAV 指定目录
      */
+    /** 书名净化：去掉 WebDAV 不允许的字符（/ \ : * ? " < > |），避免上传失败 */
+    fun sanitizeFileName(name: String): String {
+        var s = name
+        for (ch in listOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')) {
+            s = s.replace(ch, '_')
+        }
+        s = s.trim().trimEnd('.')
+        if (s.isBlank()) s = "untitled"
+        return s
+    }
+
+    /** 书籍在网盘上的远程路径（书名已净化） */
+    fun remoteBookPath(book: com.moyue.app.data.models.Book, destDirectory: String = getDefaultUploadDir()): String {
+        val ext = if (book.filePath.endsWith(".pdf", ignoreCase = true)) ".pdf" else ".epub"
+        val dir = if (destDirectory.isBlank()) "" else destDirectory.trimEnd('/')
+        val safe = sanitizeFileName(book.title)
+        return if (dir.isBlank()) "$safe$ext" else "$dir/$safe$ext"
+    }
+
+    /** 伴侣元数据 JSON 的远程路径 */
+    fun remoteMetaPath(book: com.moyue.app.data.models.Book, destDirectory: String = getDefaultUploadDir()): String {
+        val dir = if (destDirectory.isBlank()) "" else destDirectory.trimEnd('/')
+        val safe = sanitizeFileName(book.title)
+        return if (dir.isBlank()) "$safe.moreader.json" else "$dir/$safe.moreader.json"
+    }
+
+    /** 构造伴侣元数据 JSON（书签+高亮+进度），上传/下载共用 */
+    suspend fun buildCompanionJson(bookId: String, repo: BookRepository): JSONObject? {
+        val book = repo.getBook(bookId) ?: return null
+        val bookmarks = repo.getBookmarksOnce(bookId)
+        val highlights = repo.getHighlightsOnce(bookId)
+        fun safeFloat(v: Float): Double = if (v.isNaN() || v.isInfinite()) 0.0 else v.toDouble()
+        return JSONObject().apply {
+            put("title", book.title)
+            put("author", book.author ?: "")
+            put("progress", JSONObject().apply {
+                put("chapter_index", book.currentChapterIndex)
+                put("chapter_href", book.currentChapterHref ?: "")
+                put("paragraph_index", book.currentParagraphIndex)
+                put("percentage", safeFloat(book.currentProgress))
+            })
+            put("bookmarks", JSONArray(bookmarks.map { bm ->
+                JSONObject().apply {
+                    put("chapter_index", bm.chapterIndex)
+                    put("chapter_title", bm.chapterTitle ?: "")
+                    put("paragraph_index", bm.paragraphIndex)
+                    put("paragraph_text", bm.paragraphText ?: "")
+                    put("progress", safeFloat(bm.progress))
+                    put("created_at", bm.createdAt)
+                }
+            }))
+            put("highlights", JSONArray(highlights.map { hl ->
+                JSONObject().apply {
+                    put("chapter_index", hl.chapterIndex)
+                    put("start_paragraph", hl.startParagraph)
+                    put("start_offset", hl.startOffset)
+                    put("end_paragraph", hl.endParagraph)
+                    put("end_offset", hl.endOffset)
+                    put("text", hl.text ?: "")
+                    put("note", hl.note ?: "")
+                    put("color", hl.color)
+                    put("created_at", hl.createdAt)
+                }
+            }))
+        }
+    }
+
+    /**
+     * 【新增】只上传笔记（书签+高亮+进度），不重传书籍文件。
+     * 用于「书已在网盘，只想把新笔记补上去」的场景。
+     */
+    suspend fun uploadMetadataOnly(
+        bookId: String,
+        repo: BookRepository,
+        destDirectory: String = getDefaultUploadDir(),
+    ): Result<MetaUploadResult> = withContext(Dispatchers.IO) {
+        try {
+            val book = repo.getBook(bookId) ?: return@withContext Result.failure(Exception("找不到本地书籍"))
+            val metaJson = buildCompanionJson(bookId, repo)
+                ?: return@withContext Result.failure(Exception("无法构造笔记数据"))
+            val metaRemotePath = remoteMetaPath(book, destDirectory)
+            val res = uploadText(metaRemotePath, metaJson.toString(2))
+            if (res.isFailure) {
+                return@withContext Result.failure(res.exceptionOrNull() ?: Exception("上传笔记失败"))
+            }
+            val bmCount = metaJson.optJSONArray("bookmarks")?.length() ?: 0
+            val hlCount = metaJson.optJSONArray("highlights")?.length() ?: 0
+            Result.success(MetaUploadResult(book.title, bmCount, hlCount))
+        } catch (e: Exception) {
+            Log.e(TAG, "uploadMetadataOnly failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /** 只上传笔记的结果 */
+    data class MetaUploadResult(val title: String, val bookmarks: Int, val highlights: Int)
+
+    /** 只拉取笔记并合并的结果 */
+    data class MetaMergeResult(
+        val addedBookmarks: Int,
+        val addedHighlights: Int,
+        val progressUpdated: Boolean,
+        val cloudProgress: Float,
+        val localProgressBefore: Float,
+        val cloudFound: Boolean,
+    )
+
+    /**
+     * 【新增】只从网盘拉取笔记并合并到本地（不重传/不重下书籍）。
+     * 规则：进度取靠后；书签按章节+段落+文字严格去重；高亮按章节+起止段落+起止偏移+文字严格去重。
+     * 只做加法，不删除任何本地数据。
+     */
+    suspend fun mergeMetadataFromWebDav(
+        localBookId: String,
+        repo: BookRepository,
+        destDirectory: String = getDefaultUploadDir(),
+    ): Result<MetaMergeResult> = withContext(Dispatchers.IO) {
+        try {
+            val localBook = repo.getBook(localBookId)
+                ?: return@withContext Result.failure(Exception("找不到本地书籍"))
+            val metaRemotePath = remoteMetaPath(localBook, destDirectory)
+            // 兼容历史：旧版未净化文件名，净化名读不到时回退到原名
+            val legacyMetaPath = run {
+                val dir = if (destDirectory.isBlank()) "" else destDirectory.trimEnd('/')
+                if (dir.isBlank()) "${localBook.title}.moreader.json" else "$dir/${localBook.title}.moreader.json"
+            }
+            var metaTextRes = getTextFile(metaRemotePath)
+            if (metaTextRes.isFailure && legacyMetaPath != metaRemotePath) {
+                val firstMsg = metaTextRes.exceptionOrNull()?.message ?: ""
+                if (firstMsg.contains("404")) {
+                    val retry = getTextFile(legacyMetaPath)
+                    if (retry.isSuccess) metaTextRes = retry
+                }
+            }
+            if (metaTextRes.isFailure) {
+                val err = metaTextRes.exceptionOrNull()
+                val msg = err?.message ?: ""
+                // 只有 404 才认定为「云端确实没这本书的笔记」；其他错误（网络/认证）必须报错，不能假装成功
+                if (msg.contains("404")) {
+                    return@withContext Result.success(
+                        MetaMergeResult(0, 0, false, 0f, localBook.currentProgress, cloudFound = false)
+                    )
+                }
+                return@withContext Result.failure(err ?: Exception("读取云端笔记失败"))
+            }
+            val obj = runCatching { JSONObject(metaTextRes.getOrThrow()) }.getOrNull()
+                ?: return@withContext Result.failure(Exception("云端笔记格式无法解析"))
+
+            var addedBm = 0
+            var addedHl = 0
+            var progressUpdated = false
+            var cloudPct = 0f
+
+            // 进度：取靠后
+            if (obj.has("progress") && !obj.isNull("progress")) {
+                val p = obj.getJSONObject("progress")
+                cloudPct = p.optDouble("percentage", 0.0).toFloat()
+                if (cloudPct > localBook.currentProgress) {
+                    repo.updateProgress(
+                        localBookId,
+                        p.optString("chapter_href", null),
+                        p.optInt("chapter_index", 0),
+                        cloudPct,
+                        null,
+                        p.optInt("paragraph_index", 0),
+                        localBook.themeId, localBook.fontSize,
+                    )
+                    progressUpdated = true
+                }
+            }
+
+            // 书签：严格判重（章节+段落+文字）
+            val existingBm = repo.getBookmarksOnce(localBookId)
+            val bmKeys = existingBm.map {
+                "${it.chapterIndex}|${it.paragraphIndex}|${(it.paragraphText ?: "").trim()}"
+            }.toMutableSet()
+            if (obj.has("bookmarks")) {
+                val arr = obj.getJSONArray("bookmarks")
+                val toAdd = mutableListOf<com.moyue.app.data.models.Bookmark>()
+                for (j in 0 until arr.length()) {
+                    val b = arr.getJSONObject(j)
+                    val ci = b.optInt("chapter_index", 0)
+                    val pi = b.optInt("paragraph_index", 0)
+                    val pt = b.optString("paragraph_text", "")
+                    val key = "$ci|$pi|${pt.trim()}"
+                    if (bmKeys.contains(key)) continue
+                    bmKeys.add(key)
+                    toAdd.add(
+                        com.moyue.app.data.models.Bookmark(
+                            bookId = localBookId,
+                            chapterIndex = ci,
+                            chapterTitle = b.optString("chapter_title", null),
+                            paragraphIndex = pi,
+                            paragraphText = pt,
+                            progress = b.optDouble("progress", 0.0).toFloat(),
+                            createdAt = b.optLong("created_at", System.currentTimeMillis()),
+                        )
+                    )
+                }
+                if (toAdd.isNotEmpty()) {
+                    repo.importBookmarks(toAdd)
+                    addedBm = toAdd.size
+                }
+            }
+
+            // 高亮：严格判重（章节+起止段落+起止偏移+文字）
+            val existingHl = repo.getHighlightsOnce(localBookId)
+            val hlKeys = existingHl.map {
+                "${it.chapterIndex}|${it.startParagraph}|${it.startOffset}|${it.endParagraph}|${it.endOffset}|${it.text.trim()}"
+            }.toMutableSet()
+            if (obj.has("highlights")) {
+                val arr = obj.getJSONArray("highlights")
+                val toAdd = mutableListOf<com.moyue.app.data.models.Highlight>()
+                for (j in 0 until arr.length()) {
+                    val h = arr.getJSONObject(j)
+                    val ci = h.optInt("chapter_index", 0)
+                    val sp = h.optInt("start_paragraph", 0)
+                    val so = h.optInt("start_offset", 0)
+                    val ep = h.optInt("end_paragraph", 0)
+                    val eo = h.optInt("end_offset", 0)
+                    val tx = h.optString("text", "")
+                    val key = "$ci|$sp|$so|$ep|$eo|${tx.trim()}"
+                    if (hlKeys.contains(key)) continue
+                    hlKeys.add(key)
+                    toAdd.add(
+                        com.moyue.app.data.models.Highlight(
+                            bookId = localBookId,
+                            chapterIndex = ci,
+                            startParagraph = sp,
+                            startOffset = so,
+                            endParagraph = ep,
+                            endOffset = eo,
+                            text = tx,
+                            note = h.optString("note", null).takeIf { it?.isNotBlank() == true },
+                            color = h.optInt("color", 0xFFFFFF00.toInt()),
+                            createdAt = h.optLong("created_at", System.currentTimeMillis()),
+                        )
+                    )
+                }
+                if (toAdd.isNotEmpty()) {
+                    repo.importHighlights(toAdd)
+                    addedHl = toAdd.size
+                }
+            }
+
+            Result.success(
+                MetaMergeResult(
+                    addedBookmarks = addedBm,
+                    addedHighlights = addedHl,
+                    progressUpdated = progressUpdated,
+                    cloudProgress = cloudPct,
+                    localProgressBefore = localBook.currentProgress,
+                    cloudFound = true,
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "mergeMetadataFromWebDav failed", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun uploadBookWithMetadata(
         bookId: String,
         repo: BookRepository,
@@ -471,10 +732,8 @@ class WebDavClient(private val context: Context) {
             val localFile = File(book.filePath)
             if (!localFile.exists()) return@withContext Result.failure(Exception("书籍文件不存在"))
 
-            val ext = if (book.filePath.endsWith(".pdf", ignoreCase = true)) ".pdf" else ".epub"
-            val dir = if (destDirectory.isBlank()) "" else destDirectory.trimEnd('/')
-            val bookRemotePath = if (dir.isBlank()) "${book.title}$ext" else "$dir/${book.title}$ext"
-            val metaRemotePath = if (dir.isBlank()) "${book.title}.moreader.json" else "$dir/${book.title}.moreader.json"
+            val bookRemotePath = remoteBookPath(book, destDirectory)
+            val metaRemotePath = remoteMetaPath(book, destDirectory)
 
             // 1. 上传书籍文件
             val fileRes = uploadFile(bookRemotePath, localFile)
@@ -482,48 +741,16 @@ class WebDavClient(private val context: Context) {
                 return@withContext Result.failure(fileRes.exceptionOrNull() ?: Exception("上传书籍失败"))
             }
 
-            // 2. 生成伴侣元数据 JSON
-            val bookmarks = repo.getBookmarksOnce(bookId)
-            val highlights = repo.getHighlightsOnce(bookId)
-
-            val metaJson = JSONObject().apply {
-                put("title", book.title)
-                put("author", book.author)
-                put("progress", JSONObject().apply {
-                    put("chapter_index", book.currentChapterIndex)
-                    put("chapter_href", book.currentChapterHref ?: "")
-                    put("paragraph_index", book.currentParagraphIndex)
-                    put("percentage", book.currentProgress)
-                })
-                put("bookmarks", JSONArray(bookmarks.map { bm ->
-                    JSONObject().apply {
-                        put("chapter_index", bm.chapterIndex)
-                        put("chapter_title", bm.chapterTitle ?: "")
-                        put("paragraph_index", bm.paragraphIndex)
-                        put("paragraph_text", bm.paragraphText ?: "")
-                        put("progress", bm.progress)
-                        put("created_at", bm.createdAt)
-                    }
-                }))
-                put("highlights", JSONArray(highlights.map { hl ->
-                    JSONObject().apply {
-                        put("chapter_index", hl.chapterIndex)
-                        put("start_paragraph", hl.startParagraph)
-                        put("start_offset", hl.startOffset)
-                        put("end_paragraph", hl.endParagraph)
-                        put("end_offset", hl.endOffset)
-                        put("text", hl.text)
-                        put("note", hl.note ?: "")
-                        put("color", hl.color)
-                        put("created_at", hl.createdAt)
-                    }
-                }))
-            }
+            // 2. 生成伴侣元数据 JSON（书签+高亮+进度）
+            val metaJson = buildCompanionJson(bookId, repo)
+                ?: return@withContext Result.failure(Exception("无法构造笔记数据"))
 
             // 3. 上传伴侣元数据 JSON
             uploadText(metaRemotePath, metaJson.toString(2))
 
-            val countMsg = "${bookmarks.size}个书签，${highlights.size}处高亮"
+            val bmCount = metaJson.optJSONArray("bookmarks")?.length() ?: 0
+            val hlCount = metaJson.optJSONArray("highlights")?.length() ?: 0
+            val countMsg = "${bmCount}个书签，${hlCount}处高亮"
             Result.success("《${book.title}》已成功备份至网盘 ($countMsg)")
         } catch (e: Exception) {
             Log.e(TAG, "uploadBookWithMetadata failed", e)

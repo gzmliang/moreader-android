@@ -716,41 +716,65 @@ class LibraryViewModel(
     }
 
     /**
-     * 【新增】单本书：把本地笔记（书签+高亮+进度）推到云端。
-     * 书已在云端 → 只推笔记；书不在云端 → 先传书再推笔记。
+     * 【统一到网盘】单本书：把本地笔记（书签+高亮+进度）推到网盘。
+     * 书已在网盘 → 只推笔记；书不在网盘 → 先传书再推笔记。
      */
     fun syncBookToCloud(
         context: Context,
-        syncClient: SyncClient,
+        webDavClient: com.moyue.app.sync.WebDavClient,
         bookId: String,
         onFinished: ((Boolean, String) -> Unit)? = null,
     ) {
         viewModelScope.launch {
+            if (!webDavClient.isConfigured()) {
+                onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_not_configured))
+                return@launch
+            }
             val repo = BookRepository(context)
             val book = repo.getBook(bookId)
             if (book == null) {
                 onFinished?.invoke(false, context.getString(com.moyue.app.R.string.error_book_not_found))
                 return@launch
             }
-            val cloudBooks = syncClient.listBooks().getOrDefault(emptyList())
-            val norm = syncClient::normalizeTitle
-            val inCloud = cloudBooks.any { norm(it.title) == norm(book.title) }
+            val destDir = webDavClient.getDefaultUploadDir()
+            val remoteBookPath = webDavClient.remoteBookPath(book, destDir)
+            val remoteName = remoteBookPath.substringAfterLast('/')
+            // 兼容历史：旧版上传时未净化文件名（可能含 : / 等字符），两种名字都要认
+            val legacyExt = if (book.filePath.endsWith(".pdf", ignoreCase = true)) ".pdf" else ".epub"
+            val legacyName = "${book.title}$legacyExt"
+
+            // 看网盘目录里是否已有这本书
+            val remoteFiles = webDavClient.listFiles(destDir).getOrDefault(emptyList())
+                .map { it.name }.toSet()
+            val inCloud = remoteName in remoteFiles || legacyName in remoteFiles
+
             if (inCloud) {
-                syncClient.pushMetadataOnly(bookId, repo).fold(
+                // 书已在网盘 → 只补推笔记
+                webDavClient.uploadMetadataOnly(bookId, repo, destDir).fold(
                     onSuccess = { r ->
-                        val msg = if (r.warnings.isNotEmpty()) r.warnings.joinToString("\n")
-                        else context.getString(com.moyue.app.R.string.sync_meta_push_done, book.title, r.bookmarks, r.highlights)
-                        onFinished?.invoke(r.warnings.isEmpty(), msg)
+                        android.util.Log.i("Sync", "uploadMetadataOnly OK: bm=${r.bookmarks} hl=${r.highlights}")
+                        onFinished?.invoke(
+                            true,
+                            context.getString(
+                                com.moyue.app.R.string.sync_meta_push_done,
+                                r.title, r.bookmarks, r.highlights
+                            )
+                        )
                     },
                     onFailure = { e ->
-                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                        android.util.Log.e("Sync", "uploadMetadataOnly FAILED: ${book.title}", e)
+                        val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, detail))
                     },
                 )
             } else {
-                syncClient.uploadBookWithMetadata(bookId, repo).fold(
+                // 书不在网盘 → 整本上传（含笔记）
+                webDavClient.uploadBookWithMetadata(bookId, repo, destDir).fold(
                     onSuccess = { msg -> onFinished?.invoke(true, msg) },
                     onFailure = { e ->
-                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                        android.util.Log.e("Sync", "uploadBookWithMetadata FAILED: ${book.title}", e)
+                        val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, detail))
                     },
                 )
             }
@@ -758,57 +782,84 @@ class LibraryViewModel(
     }
 
     /**
-     * 【新增】单本书：从云端拉取笔记并合并到本地（不删本地数据）。
+     * 【统一到网盘】单本书：从网盘拉取笔记并合并到本地（不删本地数据）。
      * 进度取靠后，书签/高亮按位置+文字严格去重。
      */
     fun syncBookFromCloud(
         context: Context,
-        syncClient: SyncClient,
+        webDavClient: com.moyue.app.sync.WebDavClient,
         bookId: String,
         onFinished: ((Boolean, String) -> Unit)? = null,
     ) {
         viewModelScope.launch {
+            if (!webDavClient.isConfigured()) {
+                onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_not_configured))
+                return@launch
+            }
             val repo = BookRepository(context)
             val book = repo.getBook(bookId)
             if (book == null) {
                 onFinished?.invoke(false, context.getString(com.moyue.app.R.string.error_book_not_found))
                 return@launch
             }
-            syncClient.mergeMetadataForLocalBook(bookId, repo, book.title).fold(
+            webDavClient.mergeMetadataFromWebDav(bookId, repo, webDavClient.getDefaultUploadDir()).fold(
                 onSuccess = { r ->
-                    val msg = context.getString(
-                        com.moyue.app.R.string.sync_meta_pull_done,
-                        book.title, r.addedBookmarks, r.addedHighlights
-                    )
+                    val msg = if (!r.cloudFound) {
+                        context.getString(com.moyue.app.R.string.sync_meta_pull_nothing, book.title)
+                    } else {
+                        context.getString(
+                            com.moyue.app.R.string.sync_meta_pull_done,
+                            book.title, r.addedBookmarks, r.addedHighlights
+                        )
+                    }
                     onFinished?.invoke(true, msg)
                 },
                 onFailure = { e ->
-                    onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                    android.util.Log.e("Sync", "mergeMetadataFromWebDav FAILED: ${book.title}", e)
+                    val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                    onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, detail))
                 },
             )
         }
     }
 
-    /** 【新增】批量补传：把本地所有书的笔记推到云端（救回历史数据） */
+    /** 【统一到网盘】批量补传：把本地所有书的笔记推到网盘（救回历史数据） */
     fun pushAllMetadataToCloud(
         context: Context,
-        syncClient: SyncClient,
+        webDavClient: com.moyue.app.sync.WebDavClient,
         onFinished: ((Boolean, String) -> Unit)? = null,
     ) {
         viewModelScope.launch {
+            if (!webDavClient.isConfigured()) {
+                onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_not_configured))
+                return@launch
+            }
             val repo = BookRepository(context)
-            syncClient.pushAllMetadataOnly(repo).fold(
-                onSuccess = { r ->
-                    val msg = context.getString(
-                        com.moyue.app.R.string.sync_meta_push_all_done,
-                        r.bookmarks, r.highlights
-                    )
-                    onFinished?.invoke(true, msg)
-                },
-                onFailure = { e ->
-                    onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
-                },
-            )
+            val destDir = webDavClient.getDefaultUploadDir()
+            val books = repo.getAllBooksOnce()
+            var totalBm = 0
+            var totalHl = 0
+            var ok = 0
+            var fail = 0
+            for (book in books) {
+                webDavClient.uploadMetadataOnly(book.id, repo, destDir).fold(
+                    onSuccess = { r ->
+                        totalBm += r.bookmarks
+                        totalHl += r.highlights
+                        ok++
+                    },
+                    onFailure = { e ->
+                        android.util.Log.e("Sync", "补传笔记失败: ${book.title}", e)
+                        fail++
+                    },
+                )
+            }
+            val msg = if (fail > 0) {
+                "${context.getString(com.moyue.app.R.string.sync_meta_push_all_done, totalBm, totalHl)} (${ok}本成功 / ${fail}本失败)"
+            } else {
+                context.getString(com.moyue.app.R.string.sync_meta_push_all_done, totalBm, totalHl)
+            }
+            onFinished?.invoke(fail == 0, msg)
         }
     }
 

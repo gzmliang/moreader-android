@@ -32,7 +32,6 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SyncSettingsDialog(
-    syncClient: SyncClient? = null,
     onDismiss: () -> Unit,
     onUpload: ((onResult: (String) -> Unit) -> Unit)? = null,
     onDownload: ((onResult: (String) -> Unit) -> Unit)? = null,

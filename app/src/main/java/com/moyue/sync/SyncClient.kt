@@ -381,6 +381,7 @@ class SyncClient(private val context: Context) {
             HighlightSync(hl.chapterIndex, hl.startParagraph, hl.startOffset, hl.endParagraph, hl.endOffset, hl.text, hl.note, hl.color, hl.createdAt)
         }
         val body = JSONObject().apply { put("books", JSONArray().put(buildPushItem(book, bms, hls))) }.toString()
+        android.util.Log.i("Sync", "pushMetadataOnly 发送: title=${book.title} bm=${bms.size} hl=${hls.size} bytes=${body.length}")
         return api("POST", "/sync/push", body).map { json ->
             val obj = runCatching { JSONObject(json) }.getOrNull()
             val synced = obj?.optJSONObject("synced")
@@ -827,14 +828,17 @@ class SyncClient(private val context: Context) {
 
     private fun buildPushItem(book: com.moyue.app.data.models.Book,
                                bookmarks: List<BookmarkSync>, highlights: List<HighlightSync>): JSONObject {
+        // 防御：NaN / Infinity 会让 org.json 抛 JSONException，整次同步失败
+        fun safeFloat(v: Float): Double =
+            if (v.isNaN() || v.isInfinite()) 0.0 else v.toDouble()
         return JSONObject().apply {
             put("title", book.title)
-            put("author", book.author)
+            put("author", book.author ?: "")
             put("progress", JSONObject().apply {
                 put("chapter_index", book.currentChapterIndex)
                 put("chapter_href", book.currentChapterHref ?: "")
                 put("paragraph_index", book.currentParagraphIndex)
-                put("percentage", book.currentProgress)
+                put("percentage", safeFloat(book.currentProgress))
             })
             put("bookmarks", JSONArray(bookmarks.map { bm ->
                 JSONObject().apply {
@@ -842,7 +846,7 @@ class SyncClient(private val context: Context) {
                     put("chapter_title", bm.chapterTitle ?: "")
                     put("paragraph_index", bm.paragraphIndex)
                     put("paragraph_text", bm.paragraphText ?: "")
-                    put("progress", bm.progress)
+                    put("progress", safeFloat(bm.progress))
                     put("created_at", bm.createdAt)
                 }
             }))
@@ -853,7 +857,7 @@ class SyncClient(private val context: Context) {
                     put("start_offset", hl.startOffset)
                     put("end_paragraph", hl.endParagraph)
                     put("end_offset", hl.endOffset)
-                    put("text", hl.text)
+                    put("text", hl.text ?: "")
                     put("note", hl.note ?: "")
                     put("color", hl.color)
                     put("created_at", hl.createdAt)
