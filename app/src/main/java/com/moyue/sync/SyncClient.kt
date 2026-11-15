@@ -363,6 +363,86 @@ class SyncClient(private val context: Context) {
         return pushBookMetadata(serverId, book, bms, hls).map { "已上传（含元数据）" }
     }
 
+    /**
+     * 【新增】只推送笔记（书签+高亮+进度），不重传书籍文件。
+     * 使用场景：
+     *  1) 书已在云端，用户只想把本地新记的书签/高亮同步上去；
+     *  2) 阅读中途随时「同步到云端」；
+     *  3) 批量补传历史笔记。
+     * 书名匹配由服务端做宽松归一化，未匹配会返回 warnings。
+     */
+    suspend fun pushMetadataOnly(bookId: String, repo: com.moyue.app.data.BookRepository): Result<PushResult> {
+        val book = com.moyue.app.data.BookDatabase.getInstance(context)
+            .bookDao().getBook(bookId) ?: return Result.failure(Exception("找不到本地书籍"))
+        val bms = repo.getBookmarksOnce(bookId).map { bm ->
+            BookmarkSync(bm.chapterIndex, bm.chapterTitle, bm.paragraphIndex, bm.paragraphText, bm.progress, bm.createdAt)
+        }
+        val hls = repo.getHighlightsOnce(bookId).map { hl ->
+            HighlightSync(hl.chapterIndex, hl.startParagraph, hl.startOffset, hl.endParagraph, hl.endOffset, hl.text, hl.note, hl.color, hl.createdAt)
+        }
+        val body = JSONObject().apply { put("books", JSONArray().put(buildPushItem(book, bms, hls))) }.toString()
+        return api("POST", "/sync/push", body).map { json ->
+            val obj = runCatching { JSONObject(json) }.getOrNull()
+            val synced = obj?.optJSONObject("synced")
+            val warns = mutableListOf<String>()
+            obj?.optJSONArray("warnings")?.let { arr ->
+                for (i in 0 until arr.length()) warns.add(arr.optString(i, ""))
+            }
+            PushResult(
+                bookmarks = synced?.optInt("bookmarks", 0) ?: 0,
+                highlights = synced?.optInt("highlights", 0) ?: 0,
+                progress = synced?.optInt("progress", 0) ?: 0,
+                warnings = warns,
+            )
+        }
+    }
+
+    /** 【新增】批量补传：把本地所有书的笔记推到云端（书在不在云端都能补） */
+    suspend fun pushAllMetadataOnly(repo: com.moyue.app.data.BookRepository): Result<PushResult> {
+        val books = repo.getAllBooksOnce()
+        val items = JSONArray()
+        var localBm = 0
+        var localHl = 0
+        for (book in books) {
+            val bms = repo.getBookmarksOnce(book.id).map { bm ->
+                BookmarkSync(bm.chapterIndex, bm.chapterTitle, bm.paragraphIndex, bm.paragraphText, bm.progress, bm.createdAt)
+            }
+            val hls = repo.getHighlightsOnce(book.id).map { hl ->
+                HighlightSync(hl.chapterIndex, hl.startParagraph, hl.startOffset, hl.endParagraph, hl.endOffset, hl.text, hl.note, hl.color, hl.createdAt)
+            }
+            localBm += bms.size
+            localHl += hls.size
+            items.put(buildPushItem(book, bms, hls))
+        }
+        val body = JSONObject().apply { put("books", items) }.toString()
+        return api("POST", "/sync/push", body).map { json ->
+            val obj = runCatching { JSONObject(json) }.getOrNull()
+            val synced = obj?.optJSONObject("synced")
+            val warns = mutableListOf<String>()
+            obj?.optJSONArray("warnings")?.let { arr ->
+                for (i in 0 until arr.length()) warns.add(arr.optString(i, ""))
+            }
+            PushResult(
+                bookmarks = synced?.optInt("bookmarks", 0) ?: 0,
+                highlights = synced?.optInt("highlights", 0) ?: 0,
+                progress = synced?.optInt("progress", 0) ?: 0,
+                warnings = warns,
+                localBookmarks = localBm,
+                localHighlights = localHl,
+            )
+        }
+    }
+
+    /** 推送结果 */
+    data class PushResult(
+        val bookmarks: Int = 0,
+        val highlights: Int = 0,
+        val progress: Int = 0,
+        val warnings: List<String> = emptyList(),
+        val localBookmarks: Int = 0,
+        val localHighlights: Int = 0,
+    )
+
     suspend fun downloadBook(bookId: Int, destFile: File): Result<File> = withContext(Dispatchers.IO) {
         var lastException: Exception? = null
         for (server in getCandidateServerUrls()) {
@@ -443,6 +523,173 @@ class SyncClient(private val context: Context) {
     suspend fun pullBookMetadata(serverBookId: Int): Result<String> {
         return api("GET", "/sync/books/$serverBookId/metadata")
     }
+
+    /**
+     * 【新增】合并式拉取单本书的笔记（书已在本地时使用）。
+     * 规则（梁老师拍板）：
+     *  - 进度：取更靠后的那一个（云端 > 本地才更新，不倒退）
+     *  - 书签：按「章节+段落+文字」严格判重，只补本地没有的
+     *  - 高亮：按「章节+起止段落+起止偏移+文字」严格判重，只补本地没有的
+     * 不删除任何本地数据，只做加法。
+     */
+    suspend fun mergeMetadataForLocalBook(
+        localBookId: String,
+        repo: com.moyue.app.data.BookRepository,
+        cloudTitle: String,
+    ): Result<MergeResult> {
+        // 1) 找云端对应书籍 id（宽松匹配）
+        val books = listBooks().getOrElse { return Result.failure(it) }
+        val norm = ::normalizeTitle
+        val target = books.find { it.title == cloudTitle }
+            ?: books.find { norm(it.title) == norm(cloudTitle) }
+            ?: return Result.failure(Exception("云端未找到同名书籍：$cloudTitle"))
+
+        // 2) 拉元数据
+        val metaJson = pullBookMetadata(target.id).getOrElse { return Result.failure(it) }
+        val obj = runCatching { JSONObject(metaJson) }.getOrNull()
+            ?: return Result.failure(Exception("云端元数据解析失败"))
+
+        val localBook = repo.getBook(localBookId) ?: return Result.failure(Exception("找不到本地书籍"))
+
+        var addedBm = 0
+        var addedHl = 0
+        var progressUpdated = false
+        var cloudPct = 0f
+
+        // 3) 进度：取靠后
+        if (obj.has("progress") && !obj.isNull("progress")) {
+            val p = obj.getJSONObject("progress")
+            cloudPct = p.optDouble("percentage", 0.0).toFloat()
+            if (cloudPct > localBook.currentProgress) {
+                repo.updateProgress(
+                    localBookId,
+                    p.optString("chapter_href", null),
+                    p.optInt("chapter_index", 0),
+                    cloudPct,
+                    null,
+                    p.optInt("paragraph_index", 0),
+                    localBook.themeId, localBook.fontSize,
+                )
+                progressUpdated = true
+            }
+        }
+
+        // 4) 书签：严格判重（章节+段落+文字）
+        val existingBm = repo.getBookmarksOnce(localBookId)
+        val bmKeys = existingBm.map { bmKey(it.chapterIndex, it.paragraphIndex, it.paragraphText ?: "") }.toMutableSet()
+        if (obj.has("bookmarks")) {
+            val arr = obj.getJSONArray("bookmarks")
+            val toAdd = mutableListOf<com.moyue.app.data.models.Bookmark>()
+            for (j in 0 until arr.length()) {
+                val b = arr.getJSONObject(j)
+                val ci = b.optInt("chapter_index", 0)
+                val pi = b.optInt("paragraph_index", 0)
+                val pt = b.optString("paragraph_text", "")
+                val key = bmKey(ci, pi, pt)
+                if (bmKeys.contains(key)) continue
+                bmKeys.add(key)
+                toAdd.add(
+                    com.moyue.app.data.models.Bookmark(
+                        bookId = localBookId,
+                        chapterIndex = ci,
+                        chapterTitle = b.optString("chapter_title", null),
+                        paragraphIndex = pi,
+                        paragraphText = pt,
+                        progress = b.optDouble("progress", 0.0).toFloat(),
+                        createdAt = b.optLong("created_at", System.currentTimeMillis()),
+                    )
+                )
+            }
+            if (toAdd.isNotEmpty()) {
+                repo.importBookmarks(toAdd)
+                addedBm = toAdd.size
+            }
+        }
+
+        // 5) 高亮：严格判重（章节+起止段落+起止偏移+文字）
+        val existingHl = repo.getHighlightsOnce(localBookId)
+        val hlKeys = existingHl.map {
+            hlKey(it.chapterIndex, it.startParagraph, it.startOffset, it.endParagraph, it.endOffset, it.text)
+        }.toMutableSet()
+        if (obj.has("highlights")) {
+            val arr = obj.getJSONArray("highlights")
+            val toAdd = mutableListOf<com.moyue.app.data.models.Highlight>()
+            for (j in 0 until arr.length()) {
+                val h = arr.getJSONObject(j)
+                val ci = h.optInt("chapter_index", 0)
+                val sp = h.optInt("start_paragraph", 0)
+                val so = h.optInt("start_offset", 0)
+                val ep = h.optInt("end_paragraph", 0)
+                val eo = h.optInt("end_offset", 0)
+                val tx = h.optString("text", "")
+                val key = hlKey(ci, sp, so, ep, eo, tx)
+                if (hlKeys.contains(key)) continue
+                hlKeys.add(key)
+                toAdd.add(
+                    com.moyue.app.data.models.Highlight(
+                        bookId = localBookId,
+                        chapterIndex = ci,
+                        startParagraph = sp,
+                        startOffset = so,
+                        endParagraph = ep,
+                        endOffset = eo,
+                        text = tx,
+                        note = h.optString("note", null).takeIf { it?.isNotBlank() == true },
+                        color = h.optInt("color", 0xFFFFFF00.toInt()),
+                        createdAt = h.optLong("created_at", System.currentTimeMillis()),
+                    )
+                )
+            }
+            if (toAdd.isNotEmpty()) {
+                repo.importHighlights(toAdd)
+                addedHl = toAdd.size
+            }
+        }
+
+        return Result.success(
+            MergeResult(
+                addedBookmarks = addedBm,
+                addedHighlights = addedHl,
+                progressUpdated = progressUpdated,
+                cloudProgress = cloudPct,
+                localProgressBefore = localBook.currentProgress,
+            )
+        )
+    }
+
+    /** 合并拉取结果 */
+    data class MergeResult(
+        val addedBookmarks: Int,
+        val addedHighlights: Int,
+        val progressUpdated: Boolean,
+        val cloudProgress: Float,
+        val localProgressBefore: Float,
+    )
+
+    /** 书名归一化（与 Python 端 _norm_title 保持一致） */
+    fun normalizeTitle(t: String?): String {
+        if (t.isNullOrBlank()) return ""
+        val sb = StringBuilder()
+        for (ch in t) {
+            val code = ch.code
+            when {
+                code == 0x3000 -> sb.append(' ')
+                code in 0xFF01..0xFF5E -> sb.append((code - 0xFEE0).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        var s = sb.toString().lowercase()
+        for (ch in "《》〈〉「」『』\"'“”‘’()（）[]【】<>.,:;!?、，。：；！？-_—…·\u3000 ") {
+            s = s.replace(ch.toString(), "")
+        }
+        return s.trim()
+    }
+
+    private fun bmKey(chapterIndex: Int, paragraphIndex: Int, text: String): String =
+        "$chapterIndex|$paragraphIndex|${text.trim()}"
+
+    private fun hlKey(ci: Int, sp: Int, so: Int, ep: Int, eo: Int, text: String): String =
+        "$ci|$sp|$so|$ep|$eo|${text.trim()}"
 
     /** 全量推送：将所有本地书的进度+书签+高亮推到服务器（按标题+作者匹配） */
     suspend fun pushAllMetadata(repo: com.moyue.app.data.BookRepository): Result<String> {

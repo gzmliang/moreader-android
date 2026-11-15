@@ -387,6 +387,29 @@ fun LibraryScreen(
                                             }
                                         }
                                     )
+                                    // 补传全部笔记到云端（救回历史书签/高亮）
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                androidx.compose.ui.res.stringResource(com.moyue.app.R.string.sync_push_all_metadata),
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Sync,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            val sc = com.moyue.app.sync.SyncClient(context)
+                                            viewModel.pushAllMetadataToCloud(context, sc) { _, msg ->
+                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    )
                                     // 请作者喝杯咖啡 / 赞赏支持
                                     HorizontalDivider()
                                     DropdownMenuItem(
@@ -779,7 +802,17 @@ fun LibraryScreen(
                                 } else {
                                     showSyncSettings = true
                                 }
-                            }
+                            },
+                            onSyncToCloud = {
+                                viewModel.syncBookToCloud(context, syncClient, book.id) { _, msg ->
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onSyncFromCloud = {
+                                viewModel.syncBookFromCloud(context, syncClient, book.id) { _, msg ->
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            },
                         )
                     }
                 }
@@ -797,6 +830,8 @@ private fun BookCard(
     onDelete: () -> Unit,
     onRename: (String) -> Unit = {},
     onUploadToWebDav: () -> Unit = {},
+    onSyncToCloud: () -> Unit = {},
+    onSyncFromCloud: () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -859,6 +894,22 @@ private fun BookCard(
                         Icon(Icons.Default.CloudUpload, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(androidx.compose.ui.res.stringResource(com.moyue.app.R.string.sync_backup_single_btn), modifier = Modifier.weight(1f))
+                    }
+                    TextButton(
+                        onClick = { showMenu = false; onSyncToCloud() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CloudUpload, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(androidx.compose.ui.res.stringResource(com.moyue.app.R.string.sync_book_to_cloud), modifier = Modifier.weight(1f))
+                    }
+                    TextButton(
+                        onClick = { showMenu = false; onSyncFromCloud() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CloudDownload, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(androidx.compose.ui.res.stringResource(com.moyue.app.R.string.sync_book_from_cloud), modifier = Modifier.weight(1f))
                     }
                 }
             },

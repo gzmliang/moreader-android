@@ -597,13 +597,32 @@ class LibraryViewModel(
                     android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            // 检查是否已在云端
-            val cloudTitles = syncClient.listBooks().getOrDefault(emptyList())
-                .map { it.title }.toSet()
-            if (book.title in cloudTitles) {
-                android.widget.Toast.makeText(context,
-                    context.getString(com.moyue.app.R.string.sync_upload_skip_exists, book.title),
-                    android.widget.Toast.LENGTH_SHORT).show()
+            // 检查是否已在云端：书在也要把笔记推上去（不再直接跳过）
+            val cloudBooks = syncClient.listBooks().getOrDefault(emptyList())
+            val cloudTitles = cloudBooks.map { it.title }.toSet()
+            val norm = syncClient::normalizeTitle
+            val alreadyInCloud = book.title in cloudTitles ||
+                cloudBooks.any { norm(it.title) == norm(book.title) }
+            if (alreadyInCloud) {
+                // 书已在云端 → 只补推笔记，不重传文件
+                syncClient.pushMetadataOnly(bookId, repo).fold(
+                    onSuccess = { r ->
+                        val msg = if (r.warnings.isNotEmpty()) {
+                            r.warnings.joinToString("\n")
+                        } else {
+                            context.getString(
+                                com.moyue.app.R.string.sync_meta_push_done,
+                                book.title, r.bookmarks, r.highlights
+                            )
+                        }
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                    },
+                    onFailure = { e ->
+                        android.widget.Toast.makeText(context,
+                            context.getString(com.moyue.app.R.string.sync_upload_fail, e.message ?: ""),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    },
+                )
                 return@launch
             }
             syncClient.uploadBookWithMetadata(bookId, repo).fold(
@@ -691,6 +710,103 @@ class LibraryViewModel(
                 onFailure = { e ->
                     android.util.Log.e("Sync", "Download failed", e)
                     onResult(context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                },
+            )
+        }
+    }
+
+    /**
+     * 【新增】单本书：把本地笔记（书签+高亮+进度）推到云端。
+     * 书已在云端 → 只推笔记；书不在云端 → 先传书再推笔记。
+     */
+    fun syncBookToCloud(
+        context: Context,
+        syncClient: SyncClient,
+        bookId: String,
+        onFinished: ((Boolean, String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch {
+            val repo = BookRepository(context)
+            val book = repo.getBook(bookId)
+            if (book == null) {
+                onFinished?.invoke(false, context.getString(com.moyue.app.R.string.error_book_not_found))
+                return@launch
+            }
+            val cloudBooks = syncClient.listBooks().getOrDefault(emptyList())
+            val norm = syncClient::normalizeTitle
+            val inCloud = cloudBooks.any { norm(it.title) == norm(book.title) }
+            if (inCloud) {
+                syncClient.pushMetadataOnly(bookId, repo).fold(
+                    onSuccess = { r ->
+                        val msg = if (r.warnings.isNotEmpty()) r.warnings.joinToString("\n")
+                        else context.getString(com.moyue.app.R.string.sync_meta_push_done, book.title, r.bookmarks, r.highlights)
+                        onFinished?.invoke(r.warnings.isEmpty(), msg)
+                    },
+                    onFailure = { e ->
+                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                    },
+                )
+            } else {
+                syncClient.uploadBookWithMetadata(bookId, repo).fold(
+                    onSuccess = { msg -> onFinished?.invoke(true, msg) },
+                    onFailure = { e ->
+                        onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * 【新增】单本书：从云端拉取笔记并合并到本地（不删本地数据）。
+     * 进度取靠后，书签/高亮按位置+文字严格去重。
+     */
+    fun syncBookFromCloud(
+        context: Context,
+        syncClient: SyncClient,
+        bookId: String,
+        onFinished: ((Boolean, String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch {
+            val repo = BookRepository(context)
+            val book = repo.getBook(bookId)
+            if (book == null) {
+                onFinished?.invoke(false, context.getString(com.moyue.app.R.string.error_book_not_found))
+                return@launch
+            }
+            syncClient.mergeMetadataForLocalBook(bookId, repo, book.title).fold(
+                onSuccess = { r ->
+                    val msg = context.getString(
+                        com.moyue.app.R.string.sync_meta_pull_done,
+                        book.title, r.addedBookmarks, r.addedHighlights
+                    )
+                    onFinished?.invoke(true, msg)
+                },
+                onFailure = { e ->
+                    onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
+                },
+            )
+        }
+    }
+
+    /** 【新增】批量补传：把本地所有书的笔记推到云端（救回历史数据） */
+    fun pushAllMetadataToCloud(
+        context: Context,
+        syncClient: SyncClient,
+        onFinished: ((Boolean, String) -> Unit)? = null,
+    ) {
+        viewModelScope.launch {
+            val repo = BookRepository(context)
+            syncClient.pushAllMetadataOnly(repo).fold(
+                onSuccess = { r ->
+                    val msg = context.getString(
+                        com.moyue.app.R.string.sync_meta_push_all_done,
+                        r.bookmarks, r.highlights
+                    )
+                    onFinished?.invoke(true, msg)
+                },
+                onFailure = { e ->
+                    onFinished?.invoke(false, context.getString(com.moyue.app.R.string.sync_fail, e.message ?: ""))
                 },
             )
         }

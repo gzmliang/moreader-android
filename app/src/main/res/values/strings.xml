@@ -599,6 +599,13 @@ AI Voice（云端 TTS）：
     <string name="sync_upload_all_skip">同步完成：成功 %1$d 本，跳过 %2$d 本（已在云端）</string>
     <string name="sync_upload_all_fail_skip">同步完成：成功 %1$d 本，失败 %2$d 本，跳过 %3$d 本</string>
     <string name="sync_upload_skip_exists">「%1$s」已在云端，已跳过</string>
+    <string name="sync_meta_push_done">「%1$s」笔记已同步到云端（书签 %2$d / 高亮 %3$d）</string>
+    <string name="sync_meta_pull_done">「%1$s」已从云端同步（新增书签 %2$d / 高亮 %3$d）</string>
+    <string name="sync_meta_push_all_done">笔记补传完成：书签 %1$d 条，高亮 %2$d 处</string>
+    <string name="sync_book_to_cloud">同步到云端</string>
+    <string name="sync_book_from_cloud">从云端同步</string>
+    <string name="sync_push_all_metadata">补传全部笔记到云端</string>
+    <string name="sync_meta_pull_nothing">「%1$s」云端无新增笔记</string>
     <string name="sync_upload_fail">上传失败: %1$s</string>
     <string name="sync_download_fail">下载失败: %1$s</string>
     <string name="sync_fail">同步失败: %1$s</string>
