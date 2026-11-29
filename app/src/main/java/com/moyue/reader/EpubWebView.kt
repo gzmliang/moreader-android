@@ -37,6 +37,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+/** 翻页动画的整屏位图上限：超过就跳过动画（老设备/超大屏上 32MB 一张图太危险） */
+private const val SLIDE_BITMAP_MAX_BYTES = 32L * 1024 * 1024
+
 /**
  * 一条待渲染的用户高亮（含颜色）。
  * 历史用 Triple 只传位置，导致全部高亮只能画成同一种黄色；改为带 color 后支持多色标记。
@@ -185,6 +188,18 @@ fun EpubWebView(
         }
 
         try {
+            // 整屏位图代价不低（1080×2280 就有 ~10MB），极端大屏先回收旧图再开新图，
+            // 并在超过 32MB 时直接跳过翻页动画（宁可没有动画，也不能把堆撞爆）
+            slideBitmap?.recycle()
+            slideBitmap = null
+            if (w.toLong() * h.toLong() * 4L > SLIDE_BITMAP_MAX_BYTES) {
+                wv.evaluateJavascript(
+                    "$scrollJs window._isPageAnimating=false;",
+                    null
+                )
+                isPageAnimating = false
+                return
+            }
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             wv.draw(canvas)
@@ -249,6 +264,14 @@ fun EpubWebView(
 
     LaunchedEffect(Unit) {
         pageSlideRef.value = { dir, step -> performPageSlide(dir, step) }
+    }
+
+    // 离开阅读器时若动画还没跑完，兜底把整屏位图收回来（否则要等 GC）
+    DisposableEffect(Unit) {
+        onDispose {
+            slideBitmap?.recycle()
+            slideBitmap = null
+        }
     }
     LaunchedEffect(onTextSelected) { callbackRef.value = onTextSelected }
     LaunchedEffect(onLinkClicked) { linkCallbackRef.value = onLinkClicked }

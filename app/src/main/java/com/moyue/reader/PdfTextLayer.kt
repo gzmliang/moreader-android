@@ -3,6 +3,7 @@ package com.moyue.reader
 import android.content.Context
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -95,7 +96,7 @@ object PdfTextLayer {
         doc = null
         docKey = null
         return try {
-            val d = PDDocument.load(file)
+            val d = loadPreferringDisk(file, context)
             doc = d
             docKey = key
             d
@@ -113,6 +114,22 @@ object PdfTextLayer {
         doc = null
         docKey = null
         pageCache.clear()
+    }
+
+    /**
+     * 打开 PDF：页面内容优先落盘（内存最多留 6MB），而不是整本常驻堆上。
+     *
+     * 文字层只需要字符与坐标，不需要把内容流全放内存；大 PDF（几十 MB）用主内存模式
+     * 会占掉上百 MB 堆，是低内存设备上的一种隐性 OOM 源。
+     * 无 Context（JVM 单测）或建临时文件失败时，回落到原来的全内存方式。
+     */
+    private fun loadPreferringDisk(file: File, context: Context?): PDDocument {
+        val cacheDir = runCatching { context?.cacheDir }.getOrNull() ?: return PDDocument.load(file)
+        val setting = runCatching {
+            MemoryUsageSetting.setupMixed(6L * 1024 * 1024).setTempDir(cacheDir)
+        }.getOrNull() ?: return PDDocument.load(file)
+        val disked = runCatching { PDDocument.load(file, setting) }
+        return disked.getOrElse { PDDocument.load(file) }
     }
 
     /** 提取单页文字层。无文字层（扫描版）/ 解析失败返回 null。 */

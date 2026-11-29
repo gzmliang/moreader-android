@@ -13,8 +13,8 @@ android {
         applicationId = "com.moyue.app.tingshu"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20233
-        versionName = "1.1.75"
+        versionCode = 20236
+        versionName = "1.1.79"
 
         // Local AI NDK config (disabled — no NDK in test env)
         /*externalNativeBuild {

@@ -57,6 +57,7 @@ fun LibraryScreen(
     onOpenBook: (String, Boolean) -> Unit,
     onOpenBookmarks: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
+    onOpenQuizPapers: () -> Unit = {},
     onOpenFlashcards: () -> Unit = {},
     onOpenCloudShelf: () -> Unit = {},
     repository: BookRepository,
@@ -293,6 +294,16 @@ fun LibraryScreen(
                                         onClick = {
                                             showMoreMenu = false
                                             onOpenVocabulary()
+                                        }
+                                    )
+
+                                    // 我的试卷（AI 出的题统一归档处）
+                                    DropdownMenuItem(
+                                        text = { Text(androidx.compose.ui.res.stringResource(com.moyue.app.R.string.ai_papers_title), fontSize = 13.sp) },
+                                        leadingIcon = { Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onOpenQuizPapers()
                                         }
                                     )
 

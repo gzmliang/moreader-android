@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -28,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.moyue.ai.data.AiCacheRepository
+import com.moyue.ai.data.QuizPaperRepository
+import com.moyue.ai.model.QuizPaper
 import com.moyue.ai.model.AiConfig
 import com.moyue.ai.ui.components.PlotMapTabContent
 import com.moyue.ai.ui.components.QuizTabContent
@@ -84,6 +87,10 @@ fun AiReadingScreen(
 
     var selectedTab by remember { mutableIntStateOf(initialTab?.coerceIn(0, 3) ?: repository.getLastAiTab().coerceIn(0, 3)) } // 0: Summary, 1: Plot, 2: Quiz, 3: Reports
     var showSettingsDialog by remember { mutableStateOf(false) }
+    // 「我的试卷」：全 App 共享，任何书里点进来看到全部卷子
+    val paperRepo = remember { QuizPaperRepository(context) }
+    var showPapersList by remember { mutableStateOf(false) }
+    var runningPaper by remember { mutableStateOf<QuizPaper?>(null) }
     var showGuideDialog by remember { mutableStateOf(!aiConfig.isConfigured) }
 
     // Summary tab actions & state
@@ -186,6 +193,15 @@ fun AiReadingScreen(
                                             tint = if (isEink) Color.Black else MaterialTheme.colorScheme.primary
                                         )
                                     }
+                                }
+
+                                // 「我的试卷」入口 —— 叠加打开全屏页，不占 Tab 位
+                                IconButton(onClick = { showPapersList = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MenuBook,
+                                        contentDescription = stringResource(R.string.ai_papers_open_btn),
+                                        tint = if (isEink) Color.Black else MaterialTheme.colorScheme.primary
+                                    )
                                 }
 
                                 // Global Language Mode Dropdown: 🌐 [双语 ▾] / [原文 ▾] / [译文 ▾]
@@ -425,6 +441,83 @@ fun AiReadingScreen(
         }
     }
 
+    // ── 我的试卷：全屏列表（叠加在 AI 伴读之上）──
+    if (showPapersList) {
+        Dialog(
+            onDismissRequest = { showPapersList = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            AiThemeScope(followReaderDark, readerTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = if (isEink) Color.White else MaterialTheme.colorScheme.background
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                    ) {
+                        QuizPaperListScreen(
+                            repository = paperRepo,
+                            isEink = isEink,
+                            textSizeSp = textSizeSp,
+                            onBack = { showPapersList = false },
+                            onOpenPaper = { paper ->
+                                runningPaper = paper
+                                showPapersList = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 我的试卷：答题页（叠加在 AI 伴读之上）──
+    runningPaper?.let { paper ->
+        Dialog(
+            onDismissRequest = { runningPaper = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            AiThemeScope(followReaderDark, readerTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = if (isEink) Color.White else MaterialTheme.colorScheme.background
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                    ) {
+                        QuizPaperRunScreen(
+                            paper = paper,
+                            repository = paperRepo,
+                            isEink = isEink,
+                            textSizeSp = textSizeSp,
+                            displayMode = displayMode,
+                            feedbackMode = repository.getQuizFeedbackMode(),
+                            ttsEnabled = repository.getQuizTtsEnabled(),
+                            edgeEndpoint = edgeEndpoint,
+                            edgeVoice = edgeVoice,
+                            onBack = {
+                                runningPaper = null
+                                showPapersList = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // Guide Dialog if not configured
     if (showGuideDialog) {
         AlertDialog(
@@ -465,7 +558,7 @@ fun AiReadingScreen(
  * 保证墨阅既有的墨水屏白底黑字逻辑与浅色主题一字不变。
  */
 @Composable
-private fun AiThemeScope(
+internal fun AiThemeScope(
     enabled: Boolean,
     readerTheme: ReaderTheme,
     content: @Composable () -> Unit

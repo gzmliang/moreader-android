@@ -28,7 +28,15 @@ class LlmClient(
         userPrompt: String,
         temperature: Double = 0.5,
         responseJson: Boolean = false,
-        imageBitmaps: List<android.graphics.Bitmap> = emptyList()
+        imageBitmaps: List<android.graphics.Bitmap> = emptyList(),
+        /**
+         * 已编码好的 JPEG base64 图片（不含 data URI 前缀）。
+         *
+         * 多页 PDF 出题请走这个参数：调用方渲染一页就地压成 JPEG、立刻回收位图，
+         * 内存里只留几百 KB 的编码字符串，而不是每页 8MB 的 ARGB 位图。
+         * 非空时优先于 imageBitmaps。
+         */
+        imageJpegBase64: List<String> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val url = "${config.cleanBaseUrl()}/chat/completions"
@@ -51,7 +59,7 @@ class LlmClient(
                     val userMsg = JsonObject()
                     userMsg.addProperty("role", "user")
 
-                    if (imageBitmaps.isEmpty()) {
+                    if (imageBitmaps.isEmpty() && imageJpegBase64.isEmpty()) {
                         userMsg.addProperty("content", userPrompt)
                     } else {
                         // 带有图片的多模态视觉消息 (OpenAI Vision standard)
@@ -62,11 +70,7 @@ class LlmClient(
                         }
                         contentArray.add(textPart)
 
-                        for (bmp in imageBitmaps) {
-                            if (bmp.isRecycled) continue
-                            val baos = java.io.ByteArrayOutputStream()
-                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
-                            val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                        fun addImagePart(b64: String) {
                             val imgPart = JsonObject().apply {
                                 addProperty("type", "image_url")
                                 val urlObj = JsonObject().apply {
@@ -75,6 +79,25 @@ class LlmClient(
                                 add("image_url", urlObj)
                             }
                             contentArray.add(imgPart)
+                        }
+
+                        if (imageJpegBase64.isNotEmpty()) {
+                            for (b64 in imageJpegBase64) {
+                                if (b64.isBlank()) continue
+                                addImagePart(b64)
+                            }
+                        } else {
+                            for (bmp in imageBitmaps) {
+                                if (bmp.isRecycled) continue
+                                val baos = java.io.ByteArrayOutputStream()
+                                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
+                                addImagePart(
+                                    android.util.Base64.encodeToString(
+                                        baos.toByteArray(),
+                                        android.util.Base64.NO_WRAP
+                                    )
+                                )
+                            }
                         }
                         userMsg.add("content", contentArray)
                     }

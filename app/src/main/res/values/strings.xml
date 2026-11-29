@@ -777,6 +777,25 @@ AI Voice（云端 TTS）：
     <string name="ai_quiz_correct_choice">标准答案: %1$s</string>
     <string name="ai_quiz_unanswered_warning">还有未作答题目，请完成所有题目后再提交。</string>
     <string name="ai_quiz_redo_btn">🔄 重做本卷</string>
+
+    <!-- 我的试卷 (My Quiz Papers) -->
+    <string name="ai_papers_title">📚 我的试卷</string>
+    <string name="ai_papers_count">共 %1$d 份卷子</string>
+    <string name="ai_papers_empty">还没有出过题目。在「出题」页生成一份，就会自动存到这里，随时可以打开重做。</string>
+    <string name="ai_papers_filter_all">全部</string>
+    <string name="ai_papers_filter_unfinished">只看未完成</string>
+    <string name="ai_papers_status_todo">未做</string>
+    <string name="ai_papers_status_doing">做到 %1$d/%2$d</string>
+    <string name="ai_papers_status_done">已交 %1$d/%2$d</string>
+    <string name="ai_papers_status_done_short">已交卷</string>
+    <string name="ai_papers_status_last">上次 %1$d/%2$d</string>
+    <string name="ai_papers_progress">已答 %1$d / %2$d 题</string>
+    <string name="ai_papers_attempts_count">已做 %1$d 次</string>
+    <string name="ai_papers_delete_title">删除这份卷子</string>
+    <string name="ai_papers_delete_msg">确定删除「%1$s」吗？题目与成绩记录都会一并删除，无法恢复。</string>
+    <string name="ai_papers_open_btn">📚 我的试卷</string>
+    <string name="ai_papers_label_interactive">研读定制</string>
+    <string name="ai_papers_label_page">当前阅读页</string>
     <string name="ai_quiz_retest_wrong_btn">🎯 补测 %1$d 道新题（错题强化）</string>
     <string name="ai_quiz_retest_perfect_btn">🏆 满分！再来 %1$d 道进阶新题挑战</string>
     <string name="ai_quiz_retest_count_chip">%1$d 题 (错题)</string>
@@ -1071,7 +1090,8 @@ AI Voice（云端 TTS）：
     <string name="pdf_ai_quiz_scope_hint">请选定故事或章节所在的页码范围（大模型将智能解析并出题）：</string>
     <string name="pdf_ai_quiz_start_page">起始页</string>
     <string name="pdf_ai_quiz_end_page">结束页</string>
-    <string name="pdf_ai_quiz_total_pages">共选中 %1$d 页（推荐 1~8 页，出题极快且精准）</string>
+    <string name="pdf_ai_quiz_total_pages">共选中 %1$d 页（单次最多 12 页，推荐 1~8 页，出题极快且精准）</string>
+    <string name="pdf_ai_papers_range_label">第 %1$d-%2$d 页</string>
     <string name="pdf_ai_quiz_count_label">出题数量</string>
     <string name="pdf_ai_quiz_count_format">%1$d 题</string>
     <string name="pdf_ai_quiz_diff_label">难度级别</string>
@@ -1084,6 +1104,12 @@ AI Voice（云端 TTS）：
     <string name="pdf_ai_quiz_start_btn">开始 AI 出题</string>
     <string name="pdf_ai_quiz_recreate_action">换页 / 重新出题</string>
     <string name="pdf_ai_quiz_need_config">请先在书架菜单配置 AI 大模型 API Key</string>
+    <string name="pdf_ai_quiz_too_many_pages">一次最多 %1$d 页，已自动截取前 %1$d 页（每页都要转成图片发给大模型，再多会占用大量内存并必然超时）</string>
+    <string name="pdf_ai_quiz_bad_range">页码范围无效，请重新选择</string>
+    <string name="pdf_ai_quiz_render_failed">页面渲染失败，无法出题，请稍后重试</string>
+    <string name="pdf_ai_quiz_parse_failed">出题解析失败，请稍后重试</string>
+    <string name="pdf_ai_quiz_failed">出题失败：%1$s</string>
+    <string name="pdf_ai_quiz_exception">处理异常：%1$s</string>
     <string name="pdf_reader_page_indicator">%1$d / %2$d 页</string>
     <string name="pdf_reader_prev_page">上一页</string>
     <string name="pdf_reader_next_page">下一页</string>

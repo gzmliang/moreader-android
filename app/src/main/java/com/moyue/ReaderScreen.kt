@@ -103,11 +103,12 @@ fun ReaderScreen(
     var showDictLangMenu by remember { mutableStateOf(false) }
     var showParagraphMenu by rememberSaveable { mutableStateOf(false) }
     var clickedParagraphIndex by rememberSaveable { mutableStateOf(-1) }
-    // 15秒自动消失
+    // 段落操作气泡：3 秒无操作自动消失，并同时收起顶栏，回到干净的阅读页
     LaunchedEffect(showParagraphMenu) {
         if (showParagraphMenu) {
-            kotlinx.coroutines.delay(15_000)
+            kotlinx.coroutines.delay(3_000)
             showParagraphMenu = false
+            isToolbarVisible = false
         }
     }
     val view = LocalView.current
@@ -457,13 +458,10 @@ fun ReaderScreen(
                     },
                     onParagraphClicked = { idx ->
                         clickedParagraphIndex = idx
-                        if (isToolbarVisible && showParagraphMenu) {
-                            isToolbarVisible = false
-                            showParagraphMenu = false
-                        } else {
-                            isToolbarVisible = true
-                            showParagraphMenu = true
-                        }
+                        // 气泡已显示时再点段落 = 收起；否则弹出气泡（并带出顶栏）
+                        val willShow = !showParagraphMenu
+                        isToolbarVisible = willShow
+                        showParagraphMenu = willShow
                     },
                     onPageTurned = {
                         if (isToolbarVisible) {

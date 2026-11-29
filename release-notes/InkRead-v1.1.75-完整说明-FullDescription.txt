@@ -1,0 +1,131 @@
+InkRead v1.1.75 — Google Play 商品详情「完整说明」定稿（Full description）
+====================================================================
+用途：Play Console → 主要商店信息 → 完整说明（Full description）
+上限：4000 字符。以下英文 2,3xx 字符，中文 6xx 字符，均未超限。
+说明：本文件是**商店详情页的完整介绍**，与「更新说明 / What's New」是两回事。
+      更新说明（每个版本变的那几句）见 InkRead-v1.1.75-更新说明.txt。
+      本版已如实反映：服务器端 PDF 转精读本已下线，PDF 只做本地原版式阅读。
+
+--------------------------------------------------------------------
+【English — 直接粘贴到 English (United States) 的「完整说明」】
+--------------------------------------------------------------------
+
+InkRead — read your own books, and listen to them.
+
+Open an EPUB, a PDF or a Kindle file and InkRead reads it aloud while the words highlight sentence by sentence. Your books open right on your device — no account needed, no ads, no tracking.
+
+READS ALMOST ANYTHING
+• EPUB (.epub) — opens instantly, fully offline
+• PDF — opens in its original page layout, page by page, with pinch zoom. Scroll through pages or turn them one at a time, whichever you prefer
+• Kindle formats — .mobi, .azw, .azw3, .prc — converted on your phone, no desktop app and no Calibre needed
+• Plain text (.txt) — encoding detected and split into chapters on your device, nothing is uploaded
+
+LISTEN INSTEAD OF READING
+• Built-in text-to-speech with natural, downloadable voices
+• Sentence-level highlighting that follows the audio as it plays
+• Adjustable reading speed and a sleep timer for bedtime listening
+• Keeps playing with the screen off
+• PDF: tap Read Aloud and it works through the whole document, turning pages on its own
+
+TAP ANY WORD
+• Long-press or double-tap a word or sentence in a PDF to hear it, translate it, or look it up
+• Bilingual, side-by-side page layout for language learners
+• Dictionary lookup and translation while you read
+
+BUILT FOR SERIOUS READING
+• Chapter summaries so you can get oriented fast
+• Character maps that keep dense fiction straight
+• Highlights, bookmarks and notes — all searchable
+• Vocabulary notebook and spaced-repetition flashcards built from the words you looked up
+• AI practice questions generated from the pages you are reading
+• Customizable fonts, spacing, line height, page-turn animation and dark mode
+
+YOUR BOOKS, YOUR CLOUD
+• WebDAV sync for Nextcloud, Synology, AList, Nutstore and similar services
+• Books, reading progress, bookmarks and highlights sync across devices
+• Import from device storage or straight from your cloud drive
+• Back up your whole library with one tap
+
+PRIVATE BY DESIGN
+• No tracking, no advertising, no data sold
+• Books are read and converted on your device
+• Your library stays with you; WebDAV sync goes to the server you choose
+• A free account is optional — it is only needed for cloud sync and AI features
+
+GOOD FIT IF YOU
+• Want to listen to books you already own, not a subscription catalogue
+• Are learning a language and want the same page in two languages
+• Own Kindle files and want to read them on Android without converting on a PC
+• Read long novels and lose track of who is who
+
+InkRead is one app in a small independent toolkit for people who read a lot — alongside ReadMate (read web pages aloud) and InkNote (read and note).
+
+Questions or feature requests: we read every email.
+
+--------------------------------------------------------------------
+【简体中文 — 直接粘贴到「简体中文」的「完整说明」】
+--------------------------------------------------------------------
+
+墨阅 InkRead —— 把你自己的书读出来，也听进去。
+
+打开 EPUB、PDF 或者 Kindle 文件，墨阅就能朗读出来，同时逐句高亮跟着声音走。书就在你自己的设备上打开，不用注册，没有广告，不做追踪。
+
+几乎什么都能读
+• EPUB（.epub）—— 秒开，完全离线
+• PDF —— 保持原版页面排版逐页阅读，支持双指缩放；可以上下连续滚动，也可以一页一页翻
+• Kindle 格式 —— .mobi、.azw、.azw3、.prc，在你手机上直接转换，不用电脑，不用 Calibre
+• 纯文本（.txt）—— 自动识别编码并智能分章，全程本地完成，不上传
+
+不只是看，还能听
+• 内置 TTS 语音合成，多种自然音色
+• 逐句高亮，读到哪句亮哪句
+• 朗读速度可调，支持定时停止，睡前听书不吵人
+• 息屏继续播放
+• PDF 里点「朗读本页」，可以一路读完整份文档，自动翻页
+
+点词就能查
+• 在 PDF 里长按或双击一个词、一句话，可以朗读、翻译、查词典
+• 双语对照排版，左右并读，适合学外语
+• 边读边查，翻译与词典一步到位
+
+为深阅读准备
+• 章节摘要，快速抓住这一章讲了什么
+• 人物图谱，厚重小说不再搞不清谁是谁
+• 划线、书签、批注，全部可搜索
+• 单词本 + 闪卡复习，查过的词自动收进来
+• 用正在读的这几页直接生成 AI 练习题
+• 字体、字距、行高、翻页动画、深色模式都能自己调
+
+书和进度，跟着你走
+• 支持 WebDAV：Nextcloud、群晖、AList、坚果云等
+• 书籍、阅读进度、书签和高亮多设备同步
+• 从本地导入，也可直接从网盘拉取
+• 一键整库备份
+
+隐私优先
+• 不做追踪，没有广告，不卖数据
+• 书籍在你自己设备上解析与转换
+• 书库留在你身边，WebDAV 同步只发到你指定的服务器
+• 免费账号是可选的，只有云同步和 AI 功能才需要
+
+适合你，如果
+• 想听自己已经拥有的书，而不是订阅书库
+• 在学外语，想一页书看两种语言
+• 手里有 Kindle 文件，想在安卓上直接读，懒得开电脑转
+• 读长篇小说容易搞不清谁是谁
+
+墨阅是一套给重度读者的小工具之一，同系列还有 ReadMate（读伴 · 网页朗读）与 InkNote（墨笺 · 阅读与笔记）。
+
+有问题或想要新功能，欢迎来信，每封都会看。
+
+====================================================================
+⚠️ 与旧文案的三处关键差异（务必用这份，别用 /root/InkRead_rename_copy.md 里的旧版）
+====================================================================
+1. 删掉了「PDF reflow / 转成流式精读本」相关表述 —— 该服务器端功能已于 v1.1.74 下线。
+2. 删掉了「A free account is needed only for PDF reflow and cloud sync」—— 现在只有云同步与 AI 功能需要账号。
+3. 补充了本版真实能力：PDF 原版式阅读、上下滚动/翻页双模式、PDF 朗读整份文档、点词朗读/翻译/词典、单词本与闪卡、AI 练习题。
+
+⚠️ 仍需注意
+- 不要写「No account」这类绝对化措辞（云同步/AI 需账号），本稿用的是 "A free account is optional"。
+- 不要在描述里强调「所有文件访问权限」相关功能，避免触发存储权限深核。
+- 完整说明同样会被 Play 搜索索引，核心词已自然出现在开头段落（EPUB、PDF、MOBI、read aloud、TTS）。

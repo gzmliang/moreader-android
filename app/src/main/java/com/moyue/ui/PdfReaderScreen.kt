@@ -67,6 +67,12 @@ import java.io.File
 
 private const val PREF_PDF_CONTINUOUS_SCROLL = "pdf_continuous_scroll"
 
+/** AI 出题：单次最多取多少页作为图像发出去（每页都要上传一张图，再多必然爆内存 / 超时） */
+private const val MAX_QUIZ_VISION_PAGES = 12
+
+/** AI 出题：图像 base64 总量上限（字符数，约 4.5MB 图片数据），双重保险 */
+private const val MAX_QUIZ_VISION_BASE64_CHARS = 6 * 1024 * 1024
+
 /**
  * 连续滚动模式下，取「占据视口最多」的那一页作为当前页。
  * 用 firstVisibleItemIndex 会在「上一页还没完全滑出」时一直停在上一页，页码与进度都会误报。
@@ -92,8 +98,14 @@ private fun LazyListState.dominantPage(): Int {
 
 class PdfDocumentHolder(val file: File) {
     companion object {
-        /** 位图缓存按字节计量（约 4 张满页），避免连续滚动模式下按“张数”缓存把内存吃爆 */
-        private const val CACHE_MAX_BYTES = 64 * 1024 * 1024
+        /**
+         * 位图缓存按字节计量。
+         *
+         * 旧值 64MB 在 256MB 堆的设备上太贪：连续滚动时「屏上现用的页」+「缓存页」
+         * 很容易一起冲到上百 MB。降到 24MB 后，按 1.25× 屏宽渲染（约 10MB/页）仍能缓存
+         * 两页多，往回滚一屏依旧秒开，但峰值内存降下来。
+         */
+        private const val CACHE_MAX_BYTES = 24 * 1024 * 1024
     }
     private var pfd: ParcelFileDescriptor? = null
     var renderer: PdfRenderer? = null
@@ -161,6 +173,40 @@ class PdfDocumentHolder(val file: File) {
         }
     }
 
+    /**
+     * 渲染单页并**直接编码成 JPEG base64**，位图当场回收。
+     *
+     * AI 出题一次要好几页：旧写法把每页 8MB 的 ARGB 位图全堆进一个 List，
+     * 直到请求结束才释放（选 30 页就是 240MB，必崩）。
+     * 这里内存里只留几百 KB/页的编码字符串。
+     */
+    suspend fun renderPageJpegBase64(index: Int, targetWidth: Int, quality: Int = 75): String? =
+        withContext(Dispatchers.IO) {
+            val r = renderer ?: return@withContext null
+            mutex.withLock {
+                var bitmap: Bitmap? = null
+                try {
+                    val page = r.openPage(index)
+                    val w = targetWidth.coerceIn(400, 2400)
+                    val h = ((w.toFloat() * page.height) / page.width).toInt()
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bitmap = bmp
+                    val canvas = Canvas(bmp)
+                    canvas.drawColor(AndroidColor.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.close()
+                    val baos = java.io.ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    null
+                } finally {
+                    bitmap?.recycle()
+                }
+            }
+        }
+
     fun close() {
         try { renderer?.close() } catch (_: Exception) {}
         try { pfd?.close() } catch (_: Exception) {}
@@ -218,6 +264,8 @@ fun PdfReaderScreen(
     var quizCustomPrompt by remember { mutableStateOf("") }
     var isQuizGenerating by remember { mutableStateOf(false) }
     var currentGeneratedQuiz by remember { mutableStateOf<com.moyue.ai.model.AiQuizResult?>(null) }
+    // 「我的试卷」范围标签模板（如“第 1-2 页”），此处解析避免在回调里硬编码中文
+    val pdfPapersRangeLabel = stringResource(R.string.pdf_ai_papers_range_label)
 
     // 双指缩放状态
     var scale by remember { mutableFloatStateOf(1f) }
@@ -590,9 +638,34 @@ fun PdfReaderScreen(
                         coroutineScope.launch {
                             try {
                                 val doc = holder ?: return@launch
-                                val bmps = mutableListOf<Bitmap>()
-                                for (p in (quizScopeStart - 1)..(quizScopeEnd - 1)) {
-                                    doc.renderPage(p, 1200)?.let { bmps.add(it) }
+                                val firstPage = quizScopeStart.coerceAtLeast(1)
+                                val lastPage = quizScopeEnd.coerceAtMost(doc.pageCount)
+                                if (lastPage < firstPage) {
+                                    Toast.makeText(context, context.getString(R.string.pdf_ai_quiz_bad_range), Toast.LENGTH_LONG).show()
+                                    return@launch
+                                }
+                                // 页数上限：每页都要作为一张图发给大模型，页数过多既爆内存又必然超时
+                                val cappedEnd = minOf(lastPage, firstPage + MAX_QUIZ_VISION_PAGES - 1)
+                                if (cappedEnd < lastPage) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.pdf_ai_quiz_too_many_pages, MAX_QUIZ_VISION_PAGES),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                // 逐页渲染 → 立即压成 JPEG → 立即回收位图；内存里只留编码后的字符串
+                                val images = mutableListOf<String>()
+                                var encodedChars = 0
+                                for (p in (firstPage - 1)..(cappedEnd - 1)) {
+                                    val b64 = doc.renderPageJpegBase64(p, 1200) ?: continue
+                                    if (encodedChars + b64.length > MAX_QUIZ_VISION_BASE64_CHARS) break
+                                    encodedChars += b64.length
+                                    images.add(b64)
+                                    kotlinx.coroutines.yield()
+                                }
+                                if (images.isEmpty()) {
+                                    Toast.makeText(context, context.getString(R.string.pdf_ai_quiz_render_failed), Toast.LENGTH_LONG).show()
+                                    return@launch
                                 }
 
                                 val (sysPrompt, userPrompt) = com.moyue.ai.service.AiPromptBuilder.buildPdfVisionQuizPrompt(
@@ -611,7 +684,7 @@ fun PdfReaderScreen(
                                     userPrompt = userPrompt,
                                     temperature = 0.3,
                                     responseJson = true,
-                                    imageBitmaps = bmps
+                                    imageJpegBase64 = images
                                 )
 
                                 result.onSuccess { jsonStr ->
@@ -625,17 +698,32 @@ fun PdfReaderScreen(
                                     )
                                     if (quiz.questions.isNotEmpty()) {
                                         aiCacheRepo.saveQuiz(quiz)
+                                        // 另存一份到「我的试卷」，随时可打开重做（同书同页范围重出时覆盖旧卷）
+                                        try {
+                                            val rangeLabel = java.lang.String.format(
+                                                pdfPapersRangeLabel,
+                                                quizScopeStart,
+                                                quizScopeEnd
+                                            )
+                                            com.moyue.ai.data.QuizPaperRepository(context).upsertFromQuizResult(
+                                                quiz = quiz,
+                                                bookTitle = currentBook.title,
+                                                chapterTitle = rangeLabel,
+                                                scopeLabel = rangeLabel,
+                                                source = "pdf"
+                                            )
+                                        } catch (_: Exception) { }
                                         currentGeneratedQuiz = quiz
                                         showQuizScopeDialog = false
                                         showAiQuizScreen = true
                                     } else {
-                                        Toast.makeText(context, "出题解析失败，请稍后重试", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, context.getString(R.string.pdf_ai_quiz_parse_failed), Toast.LENGTH_LONG).show()
                                     }
                                 }.onFailure { e ->
-                                    Toast.makeText(context, "出题失败：${e.message}", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, context.getString(R.string.pdf_ai_quiz_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
                                 }
                             } catch (e: Exception) {
-                                Toast.makeText(context, "处理异常：${e.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, context.getString(R.string.pdf_ai_quiz_exception, e.message ?: ""), Toast.LENGTH_LONG).show()
                             } finally {
                                 isQuizGenerating = false
                             }
@@ -925,7 +1013,9 @@ fun PdfReaderScreen(
         val screenWidth = LocalConfiguration.current.screenWidthDp
         val density = LocalDensity.current
         val screenWidthPx = with(density) { screenWidth.dp.roundToPx() }
-        val targetRenderWidth = (screenWidthPx * 1.5f).toInt().coerceAtMost(2048)
+        // 1.25× 屏宽：放大看字仍比屏宽渲染锐利，但单页位图从 1.5× 的 ~15MB 降到 ~10MB；
+        // 上限定在 1600，避免平板/墨水屏的宽屏把内存抬上去。
+        val targetRenderWidth = (screenWidthPx * 1.25f).toInt().coerceAtMost(1600)
 
 
         // 点按页面：左右两端翻页，中间切工具栏（两种模式通用）

@@ -1,0 +1,55 @@
+InkRead v1.1.77 (Build 20234) — 更新说明 / What's New
+=====================================================
+
+【Google Play「更新说明」— English（直接粘贴这一段）】
+-----------------------------------------------------
+Quiz papers are now saved.
+
+• Every AI quiz you generate is saved as its own paper — mid-book, custom chapters or PDF pages
+• New My Quiz Papers in the library menu: see all papers, your progress and last score
+• Resume where you left off, retake to clear answers (past scores kept), or delete
+• Five highlight colours, readable in dark mode and on e-ink
+• The paragraph popup now clears itself in 3 seconds
+
+【Google Play「更新说明」— 简体中文（直接粘贴这一段）】
+-----------------------------------------------------
+AI 出的题，现在会自己存档了。
+
+• 每次 AI 出题都会自动存成一份独立试卷 —— 正文任意范围、自定义章节、PDF 页面都支持
+• 书架菜单里新增「我的试卷」，所有卷子集中管理，一眼看到做到第几题、上次考了多少分
+• 点进去接着做，答完可以重做（清空答案但保留历史成绩），也可以删除
+• 高亮新增五种颜色，深色模式和墨水屏都做了对比度适配
+• 点段落不再留下一条悬空的工具栏 —— 弹出菜单 3 秒自动收起
+
+【商店标题 / Title】（未变更，沿用 v1.1.74 定稿）
+-----------------------------------------------------
+English : InkRead: EPUB/PDF Read Aloud        (28 / 30 字符)
+简体中文 : 墨阅 InkRead：EPUB/PDF 朗读阅读器   (25 / 30 字符)
+
+【简短说明 / Short description】（未变更，沿用 v1.1.74 定稿）
+-----------------------------------------------------
+English : EPUB/PDF/MOBI reader with TTS read-aloud, sentence sync and bilingual view.  (75 / 80 字符)
+简体中文 : EPUB/PDF/MOBI 全格式阅读器，TTS 朗读逐句高亮同步，双语对照，无广告不追踪。 (39 / 80 字符)
+
+【本次变更技术清单（内部留档）】
+-----------------------------------------------------
+1. 新增「我的试卷」：QuizPaper / QuizPaperRepository 持久化层，每次出题（正文范围 / 自定义章节 / PDF）自动保存成独立卷子
+2. 新增试卷列表页 QuizPaperListScreen + 答题页 QuizPaperRunScreen：显示进度、成绩、上次成绩，支持续做 / 交卷 / 重做 / 删除
+3. 新增独立入口 QuizPapersStandaloneScreen：书架右上角 ⋮ →「我的试卷」；伴读页顶栏 📚 为第二入口，同一份数据
+4. 新增多色高亮（黄/绿/蓝/粉/紫）：深色模式自动换半透明深色版，墨水屏统一浅灰底深灰描边
+5. 变更：段落操作气泡自动消失时间 15 秒 → 3 秒，消失时同时收起顶栏，回到干净阅读页
+6. 修正：气泡显示时再点段落直接收起，不再与顶栏状态来回切
+7. 文案全部走 i18n 词典，无硬编码中文；单元测试 91 项全过
+
+【已知边界（非缺陷，前端行为约定）】
+-----------------------------------------------------
+- 本版之前生成的历史题目不会迁移到「我的试卷」（按梁老师决定，从本版起出题才记录）
+- 试卷仅存本地，不上传网盘；换机或卸载重装会丢失
+- 同一范围重复出题会生成多份独立卷子（按设计保留，不覆盖）
+
+【不可变更项（改了就出事）】
+-----------------------------------------------------
+- applicationId / namespace: com.moyue.app.tingshu / com.moyue.app
+- 签名: moreader.keystore（证书 DN: CN=Moreader, O=Moreader, C=CN，有效期至 2051-05-31）
+- JS 桥对象 MoreaderBridge；WebDAV 元数据文件 .moreader.json
+- Chrome 扩展 ID: gkhkkojmgcobdlpijepiigecpglmnedh

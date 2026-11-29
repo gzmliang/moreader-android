@@ -108,3 +108,29 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         database.execSQL("ALTER TABLE books ADD COLUMN textBrightness INTEGER NOT NULL DEFAULT 100")
     }
 }
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        // 「我的试卷」由 SharedPreferences 全量 JSON 迁入 SQLite（一卷一行）。
+        // 注意：建表语句必须与 Room 为 QuizPaperEntity 生成的完全一致，否则打开时会校验失败。
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS `quiz_papers` (" +
+                "`id` TEXT NOT NULL, " +
+                "`bookId` TEXT NOT NULL, " +
+                "`bookTitle` TEXT NOT NULL, " +
+                "`chapterIndex` INTEGER NOT NULL, " +
+                "`chapterTitle` TEXT NOT NULL, " +
+                "`scope` TEXT NOT NULL, " +
+                "`scopeLabel` TEXT NOT NULL, " +
+                "`difficulty` TEXT NOT NULL, " +
+                "`count` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, " +
+                "`questionsJson` TEXT NOT NULL, " +
+                "`answersJson` TEXT NOT NULL, " +
+                "`submitted` INTEGER NOT NULL, " +
+                "`attemptsJson` TEXT NOT NULL, " +
+                "`source` TEXT NOT NULL, " +
+                "PRIMARY KEY(`id`))"
+        )
+    }
+}

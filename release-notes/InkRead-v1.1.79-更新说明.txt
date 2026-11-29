@@ -1,0 +1,77 @@
+InkRead v1.1.79 (Build 20236) — 更新说明 / What's New
+=====================================================
+
+【Google Play「更新说明」— English（直接粘贴这一段）】
+-----------------------------------------------------
+Fixes a crash and makes big PDFs lighter.
+
+• Fixed a crash that could hit the app while generating AI quizzes from PDF pages
+• PDF quizzes now read up to 12 pages per run (was unlimited) — the rest is skipped instead of running out of memory
+• Long reading sessions use far less memory: PDF pages render at a lighter resolution and the page cache is smaller
+• Upgrading keeps your quiz papers: everything saved in My Quiz Papers carries over, scores included
+• Quiz papers are stored in a proper database, so the list stays quick and reliable as it grows
+
+【Google Play「更新说明」— 简体中文（直接粘贴这一段）】
+-----------------------------------------------------
+修掉了会闪退的毛病，大 PDF 也轻了。
+
+• 修掉一处闪退：从 PDF 页面出题时可能把内存吃光
+• PDF 出题单次最多取 12 页（原来不设上限），超出的部分自动跳过，不会再崩
+• 长时间阅读更省内存：PDF 页面渲染分辨率下调，页面缓存缩小
+• 升级不丢卷子：「我的试卷」里已存的试卷与历史成绩照常保留
+• 试卷改存数据库，卷子攒多了列表也不会卡
+
+【商店标题 / Title】（未变更，沿用 v1.1.74 定稿）
+-----------------------------------------------------
+English : InkRead: EPUB/PDF Read Aloud        (28 / 30 字符)
+简体中文 : 墨阅 InkRead：EPUB/PDF 朗读阅读器   (25 / 30 字符)
+
+【简短说明 / Short description】（未变更，沿用 v1.1.74 定稿）
+-----------------------------------------------------
+English : EPUB/PDF/MOBI reader with TTS read-aloud, sentence sync and bilingual view.  (75 / 80 字符)
+简体中文 : EPUB/PDF/MOBI 全格式阅读器，TTS 朗读逐句高亮同步，双语对照，无广告不追踪。 (39 / 80 字符)
+
+【本次变更技术清单（内部留档）】
+-----------------------------------------------------
+1. 修复 java.lang.OutOfMemoryError（DefaultDispatcher-worker 线程）：
+   - 根因一：PDF 出题把选中范围的每一页都渲染成整屏位图并全部堆进 List，选 30 页 ≈ 240MB，超出 ART 堆上限即崩（原本无上限）
+   - 根因二：试卷存 SharedPreferences，一次读改写要「解析全表 → 序列化全表 → 重写 XML」，全量对象反复驻留堆
+   - 处理：PDF 出题改为逐页渲染 → 立即压 JPEG base64 → 立即回收位图，内存里只留几百 KB/页字符串；单次上限 12 页 + base64 总量 6MB 双保险
+2. PDF 出题图片通道改造：LlmClient.chatCompletion 新增 imageJpegBase64 参数（优先于原 imageBitmaps）；新增 renderPageJpegBase64()
+3. 阅读器位图加固：
+   - PDF 页面缓存 64MB → 24MB；渲染宽度 1.5×/≤2048 → 1.25×/≤1600
+   - 翻页整屏位图新增 32MB 上限，超限跳过翻页动画；离开阅读器时兜底 recycle
+   - PDFBox 文字层改用 setupMixed(6MB) + 缓存目录落盘，不再整本常驻堆
+4. 「我的试卷」持久化层重写：SharedPreferences 全量 JSON → SQLite（Room）
+   - 新增 quiz_papers 表（一卷一行：题目/作答/成绩历史存 JSON 列）+ QuizPaperDao 单行读写
+   - 内存 MutableStateFlow + 单线程落库队列：UI 先改内存，落库串行排队，不做全表读改写
+   - 升级迁移：首次启动读旧 prefs 播种内存 → 落库 → 成功后清旧键并打 quiz_papers_migrated_v10 标记（失败保留，下次重试）—— 保证 v1.1.77/1.1.78 用户升级后卷子与成绩不丢
+   - 历史遗留的独立作答键（quiz_paper_answers_*）并入卷子本体，作答进度不丢
+   - Room 版本 9 → 10（MIGRATION_9_10），迁移 SQL 与 KSP 生成逐字符比对一致
+5. AndroidManifest 增加 android:largeHeap="true"
+6. 新增单元测试 QuizPaperCodecTest（7 项），其中一项直接用真机上 v1.1.78 写下的 prefs 原文（4.6KB）跑迁移解码，钉死「旧卷子与成绩历史一字不差地读出来」
+7. 文案全部走 i18n 词典，无硬编码中文
+
+【本版验证方式（真机/模拟器实测，非仅编译通过）】
+-----------------------------------------------------
+- 模拟器（API 36, x86_64）从 v1.1.77 升级安装本版：moreader.db user_version 9 → 10，6 本书数据完好
+- 打开「我的试卷」：旧 prefs 的 2 份卷子成功入库，界面显示「2 papers」，含历史成绩「Last 3/5」
+- 旧 prefs 键 quiz_papers 已被清除，quiz_papers_migrated_v10=true
+- 答题一次：仅该卷子那一行更新（answers={"1":"B"}），另一卷子不受影响；列表徽章同步显示「1/5 done」
+- PDF 出题全流程实测通过（渲染→JPEG→视觉模型→入库），新建卷子一行
+- EPUB 连续翻页 8 次、PDF 阅读：无闪退，logcat 无 OOM/FATAL，app 自身崩溃日志为空
+- dumpsys package 确认 LARGE_HEAP 标志已生效
+
+【已知边界（非缺陷，前端行为约定）】
+-----------------------------------------------------
+- v1.1.77 以前生成的题目（旧 quiz 缓存）仍不进入「我的试卷」，沿用 v1.1.77 版决定
+- PDF 出题单次最多 12 页，超出部分截断并提示（每页都要作为一张图上传，页数再多必然超时/爆内存）
+- 试卷仅存本地，不上传网盘；换机或卸载重装会丢失
+- 同一范围重复出题仍会生成多份独立卷子（按设计保留，不覆盖）
+
+【不可变更项（改了就出事）】
+-----------------------------------------------------
+- applicationId / namespace: com.moyue.app.tingshu / com.moyue.app
+- 签名: moreader.keystore（证书 DN: CN=Moreader, O=Moreader, C=CN，有效期至 2051-05-31）
+- JS 桥对象 MoreaderBridge；WebDAV 元数据文件 .moreader.json
+- Chrome 扩展 ID: gkhkkojmgcobdlpijepiigecpglmnedh

@@ -40,8 +40,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moyue.ai.data.AiCacheRepository
+import com.moyue.ai.data.QuizPaperRepository
 import com.moyue.ai.model.AiConfig
 import com.moyue.ai.model.AiQuizResult
+import com.moyue.ai.model.QuizAttempt
 import com.moyue.ai.model.QuizQuestion
 import com.moyue.ai.model.QuizReportRecord
 import com.moyue.ai.model.QuizRules
@@ -85,6 +87,8 @@ fun QuizTabContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 「我的试卷」仓库：每次出题都另存一份独立卷子，与上面的 quiz 缓存互不影响
+    val paperRepo = remember { QuizPaperRepository(context) }
 
     var selectedScope by remember { mutableStateOf(initialScope ?: repository.getLastQuizScope(bookId)) } // "chapter", "book", or "range:start:end"
     var questionCount by remember { mutableIntStateOf(initialCount ?: repository.getLastQuizCount(bookId)) }
@@ -127,6 +131,9 @@ fun QuizTabContent(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // 当前这份题目对应的「我的试卷」卷子 id：出题时记录，作答/交卷直接回写
+    var activePaperId by remember { mutableStateOf<String?>(null) }
+
     // User answers: questionId -> selectedOption ("A", "B", etc.)
     val userAnswers = remember {
         mutableStateMapOf<Int, String>().apply {
@@ -168,6 +175,8 @@ fun QuizTabContent(
 
     LaunchedEffect(bookId, chapterIndex, selectedScope, questionCount, difficulty) {
         quizResult = repository.getQuiz(bookId, chapterIndex, selectedScope, questionCount, difficulty)
+        // 对上同一位置的已有卷子（没重新出题也能把作答/成绩写回去）
+        activePaperId = paperRepo.findTargetPaperId(bookId, selectedScope, chapterIndex)
         userAnswers.clear()
         val draft = repository.getQuizDraft(bookId, chapterIndex, selectedScope, questionCount, difficulty)
         if (draft.isNotEmpty()) {
@@ -179,6 +188,49 @@ fun QuizTabContent(
 
     val warningUnanswered = stringResource(R.string.ai_quiz_unanswered_warning)
     val lockedHint = stringResource(R.string.ai_quiz_locked_hint)
+    // 「我的试卷」范围标签用的文案（先在此处解析，避免在下方的普通函数里硬编码中文）
+    val paperLabelEntireBook = stringResource(R.string.ai_scope_book_short)
+    val paperLabelRangeFormat = stringResource(R.string.ai_scope_custom_format)
+    val paperLabelInteractive = stringResource(R.string.ai_papers_label_interactive)
+    val paperLabelPage = stringResource(R.string.ai_papers_label_page)
+
+    /** 把 scope 转成卷子卡片上显示的范围标签（文案全部取自 i18n，不硬编码中文） */
+    fun buildPaperLabel(sc: String): String = when {
+        sc == "book" -> paperLabelEntireBook
+        sc.startsWith("range:") -> {
+            val parts = sc.split(":")
+            val s0 = parts.getOrNull(1)?.toIntOrNull() ?: 1
+            val e0 = parts.getOrNull(2)?.toIntOrNull() ?: s0
+            val sTitle = tocEntries.getOrNull(s0 - 1)?.label?.trim()
+            val eTitle = tocEntries.getOrNull(e0 - 1)?.label?.trim()
+            when {
+                sTitle != null && eTitle != null && s0 == e0 -> sTitle
+                sTitle != null && eTitle != null -> "$sTitle ~ $eTitle"
+                else -> java.lang.String.format(paperLabelRangeFormat, s0, e0)
+            }
+        }
+        sc == "interactive" -> "$paperLabelInteractive · $chapterTitle"
+        sc == "page" -> "$paperLabelPage · $chapterTitle"
+        else -> chapterTitle
+    }
+
+    /**
+     * 把刚生成的题目存进「我的试卷」。
+     * 同一本书、同一范围、同一章节重出时**覆盖旧卷**（题目换新、清空作答、保留历次成绩），
+     * 不会在列表里堆积一串空卷；并把该卷 id 记为当前卷，供作答/交卷回写。
+     * 只做加法：不影响 repository.saveQuiz 的缓存逻辑。
+     */
+    fun archiveToPapers(result: AiQuizResult, label: String, src: String = "epub") {
+        if (result.questions.isEmpty()) return
+        val paper = paperRepo.upsertFromQuizResult(
+            quiz = result,
+            bookTitle = bookTitle,
+            chapterTitle = chapterTitle,
+            scopeLabel = label,
+            source = src
+        )
+        activePaperId = paper.id
+    }
 
     fun submitAll() {
         if (isSubmitted) return              // ★ 提交后不再重复记分（旧版即时模式每点一下记一条）
@@ -193,6 +245,27 @@ fun QuizTabContent(
         stopSpeaking()
         isSubmitted = true
         repository.clearQuizDraft(bookId, chapterIndex, selectedScope, questionCount, difficulty)
+
+        // ★ 交卷回写「我的试卷」：先确保卷子与刚做的这份题目完全一致（同书同范围覆盖旧卷、保留历次成绩），
+        //   再记一次成绩 —— 这样从主菜单「我的试卷」进去看到的就是「已交 x/y」与当次作答，不用重做第二遍。
+        val submittedQuiz = quizResult
+        if (submittedQuiz != null) {
+            runCatching {
+                val paper = paperRepo.upsertFromQuizResult(
+                    quiz = submittedQuiz,
+                    bookTitle = bookTitle,
+                    chapterTitle = chapterTitle,
+                    scopeLabel = buildPaperLabel(submittedQuiz.scope),
+                    source = if (isPdfMode) "pdf" else "epub"
+                )
+                paperRepo.recordAttempt(
+                    paper.id,
+                    QuizAttempt(score = correctCount, total = questions.size, answers = userAnswers.toMap())
+                )
+                paperRepo.saveAnswers(paper.id, userAnswers.toMap())
+                activePaperId = paper.id
+            }
+        }
 
         // Save report to history
         val reportChapterTitle = when {
@@ -272,6 +345,7 @@ fun QuizTabContent(
                 onSuccess = { json ->
                     val parsed = AiPromptBuilder.parseQuizResponse(json, bookId, chapterIndex, selectedScope, questionCount, difficulty)
                     repository.saveQuiz(parsed)
+                    archiveToPapers(parsed, buildPaperLabel(selectedScope))
                     quizResult = parsed
                     userAnswers.clear()
                     isSubmitted = false
@@ -322,6 +396,7 @@ fun QuizTabContent(
                         userInstruction = current.userInstruction
                     )
                     repository.saveQuiz(enriched)
+                    archiveToPapers(enriched, buildPaperLabel(enriched.scope))
                     quizResult = enriched
                     userAnswers.clear()
                     isSubmitted = false
@@ -403,6 +478,7 @@ fun QuizTabContent(
                         )
                     } else parsed
                     repository.saveQuiz(enriched)
+                    archiveToPapers(enriched, buildPaperLabel(enriched.scope))
                     quizResult = enriched
                     userAnswers.clear()
                     isSubmitted = false
@@ -1041,6 +1117,8 @@ fun QuizTabContent(
                                         else -> {
                                             userAnswers[question.id] = opt
                                             repository.saveQuizDraft(bookId, chapterIndex, selectedScope, questionCount, difficulty, userAnswers.toMap())
+                                            // 同步到「我的试卷」，列表里的「做到 x/y」实时准确
+                                            activePaperId?.let { paperRepo.saveAnswers(it, userAnswers.toMap()) }
                                         }
                                     }
                                 }
@@ -1256,6 +1334,7 @@ fun QuizTabContent(
                                         userAnswers.clear()
                                         isSubmitted = false
                                         repository.clearQuizDraft(bookId, chapterIndex, selectedScope, questionCount, difficulty)
+                                        activePaperId?.let { paperRepo.resetForRetry(it) }
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1805,6 +1884,7 @@ fun QuizTabContent(
             onDismiss = { showInteractiveDialog = false },
             onQuizGenerated = { enriched ->
                 repository.saveQuiz(enriched)
+                archiveToPapers(enriched, buildPaperLabel(enriched.scope))
                 quizResult = enriched
                 userAnswers.clear()
                 isSubmitted = false
@@ -1859,7 +1939,7 @@ fun QuizTabContent(
 }
 
 @Composable
-private fun QuizQuestionItem(
+internal fun QuizQuestionItem(
     question: QuizQuestion,
     selectedOption: String?,
     feedbackMode: String,

@@ -139,6 +139,7 @@ sealed class Screen {
     data object Vocabulary : Screen()
     data object Flashcards : Screen()
     data object CloudShelf : Screen()
+    data object QuizPapers : Screen()
 }
 
 @Composable
@@ -172,6 +173,7 @@ fun MoreaderApp(
                 onOpenVocabulary = { navigateTo(Screen.Vocabulary) },
                 onOpenFlashcards = { navigateTo(Screen.Flashcards) },
                 onOpenCloudShelf = { navigateTo(Screen.CloudShelf) },
+                onOpenQuizPapers = { navigateTo(Screen.QuizPapers) },
                 repository = repository,
                 sharedUris = sharedUris,
                 onSharedUrisConsumed = onSharedUrisConsumed,
@@ -225,6 +227,11 @@ fun MoreaderApp(
         is Screen.Flashcards -> {
             FlashcardScreen(
                 repository = repository,
+                onBack = { navStack = navStack.dropLast(1) }
+            )
+        }
+        is Screen.QuizPapers -> {
+            com.moyue.ai.ui.QuizPapersStandaloneScreen(
                 onBack = { navStack = navStack.dropLast(1) }
             )
         }

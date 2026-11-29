@@ -654,6 +654,25 @@ Just change the Base URL and API Key</string>
     <string name="ai_quiz_correct_choice">Correct Answer: %1$s</string>
     <string name="ai_quiz_unanswered_warning">Please answer all questions before submitting.</string>
     <string name="ai_quiz_redo_btn">🔄 Redo this quiz</string>
+
+    <!-- My Quiz Papers -->
+    <string name="ai_papers_title">📚 My Quiz Papers</string>
+    <string name="ai_papers_count">%1$d papers</string>
+    <string name="ai_papers_empty">No quizzes yet. Generate one on the Quiz tab and it will be saved here automatically, ready to reopen and retake anytime.</string>
+    <string name="ai_papers_filter_all">All</string>
+    <string name="ai_papers_filter_unfinished">Unfinished only</string>
+    <string name="ai_papers_status_todo">Not started</string>
+    <string name="ai_papers_status_doing">%1$d/%2$d done</string>
+    <string name="ai_papers_status_done">Scored %1$d/%2$d</string>
+    <string name="ai_papers_status_done_short">Submitted</string>
+    <string name="ai_papers_status_last">Last %1$d/%2$d</string>
+    <string name="ai_papers_progress">%1$d / %2$d answered</string>
+    <string name="ai_papers_attempts_count">Taken %1$d times</string>
+    <string name="ai_papers_delete_title">Delete this paper</string>
+    <string name="ai_papers_delete_msg">Delete "%1$s"? Questions and score history will be removed permanently.</string>
+    <string name="ai_papers_open_btn">📚 My Quiz Papers</string>
+    <string name="ai_papers_label_interactive">Study Focus</string>
+    <string name="ai_papers_label_page">Current Page</string>
     <string name="ai_quiz_retest_wrong_btn">🎯 Retest %1$d New Questions for Mistakes</string>
     <string name="ai_quiz_retest_perfect_btn">🏆 Perfect! Challenge %1$d New Questions</string>
     <string name="ai_quiz_retest_count_chip">%1$d Qs (Mistakes)</string>
@@ -1014,7 +1033,8 @@ Drag the slider to adjust reading speed
     <string name="pdf_ai_quiz_scope_hint">Select page range for this story (AI will read and generate questions):</string>
     <string name="pdf_ai_quiz_start_page">From page</string>
     <string name="pdf_ai_quiz_end_page">To page</string>
-    <string name="pdf_ai_quiz_total_pages">Selected %1$d pages (1–8 pages recommended for best accuracy)</string>
+    <string name="pdf_ai_quiz_total_pages">Selected %1$d pages (max 12 per run; 1–8 recommended for best accuracy)</string>
+    <string name="pdf_ai_papers_range_label">Pages %1$d-%2$d</string>
     <string name="pdf_ai_quiz_count_label">Questions</string>
     <string name="pdf_ai_quiz_count_format">%1$d Qs</string>
     <string name="pdf_ai_quiz_diff_label">Difficulty</string>
@@ -1027,6 +1047,12 @@ Drag the slider to adjust reading speed
     <string name="pdf_ai_quiz_start_btn">Generate Quiz</string>
     <string name="pdf_ai_quiz_recreate_action">New Range / Recreate</string>
     <string name="pdf_ai_quiz_need_config">Please configure AI model API Key in shelf settings first</string>
+    <string name="pdf_ai_quiz_too_many_pages">Max %1$d pages per run — trimmed to the first %1$d pages (each page is sent as an image, more would use huge memory and time out)</string>
+    <string name="pdf_ai_quiz_bad_range">Invalid page range, please select again</string>
+    <string name="pdf_ai_quiz_render_failed">Page rendering failed, please try again later</string>
+    <string name="pdf_ai_quiz_parse_failed">Failed to parse the generated quiz, please try again</string>
+    <string name="pdf_ai_quiz_failed">Quiz generation failed: %1$s</string>
+    <string name="pdf_ai_quiz_exception">Unexpected error: %1$s</string>
     <string name="pdf_reader_page_indicator">Page %1$d / %2$d</string>
     <string name="pdf_reader_prev_page">Previous</string>
     <string name="pdf_reader_next_page">Next</string>
